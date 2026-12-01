@@ -184,6 +184,15 @@ jobs:
       - name: Build for Cloudflare
         run: pnpm run build:cloudflare
 
+      # 兜底：CI 部署被 Cloudflare 限流（10429）时，用这个产物在本地 wrangler deploy
+      - name: Upload build artifact (fallback for 10429)
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-next-output
+          path: .open-next
+          retention-days: 3
+          if-no-files-found: warn
+
       - name: Install Wrangler
         run: pnpm add -g wrangler@4.60.0
 
