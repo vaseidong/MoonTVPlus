@@ -185,13 +185,17 @@ jobs:
         run: pnpm run build:cloudflare
 
       # 兜底：CI 部署被 Cloudflare 限流（10429）时，用这个产物在本地 wrangler deploy
+      # 注意 .open-next 是隐藏目录，upload-artifact v4 默认跳过隐藏文件，所以先打 tar 包
+      - name: Pack build artifact (fallback for 10429)
+        run: tar -czf open-next.tar.gz .open-next
+
       - name: Upload build artifact (fallback for 10429)
         uses: actions/upload-artifact@v4
         with:
-          name: open-next-output
-          path: .open-next
+          name: open-next-tar
+          path: open-next.tar.gz
           retention-days: 3
-          if-no-files-found: warn
+          if-no-files-found: error
 
       - name: Install Wrangler
         run: pnpm add -g wrangler@4.60.0
