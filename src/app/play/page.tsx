@@ -9980,6 +9980,23 @@ function PlayPageClient() {
           saveCurrentPlayProgress();
         });
 
+        // 手机上长按视频会被 Chrome 弹出原生菜单（「复制视频」「画中画」），盖住长按 3x 加速。
+        // 只在触摸设备上屏蔽这个原生菜单；桌面右键仍交给 ArtPlayer 自己的菜单。
+        if (
+          artPlayerRef.current &&
+          typeof window !== 'undefined' &&
+          window.matchMedia('(pointer: coarse)').matches
+        ) {
+          const videoEl = artPlayerRef.current.video as HTMLVideoElement | null;
+          if (videoEl && videoEl.dataset.nativeMenuBlocked !== '1') {
+            videoEl.dataset.nativeMenuBlocked = '1';
+            videoEl.style.setProperty('-webkit-touch-callout', 'none');
+            videoEl.style.setProperty('-webkit-user-select', 'none');
+            videoEl.style.setProperty('user-select', 'none');
+            videoEl.addEventListener('contextmenu', (event) => event.preventDefault());
+          }
+        }
+
         artPlayerRef.current.on('video:ended', () => {
           releaseWakeLock();
         });
