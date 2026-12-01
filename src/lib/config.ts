@@ -79,6 +79,10 @@ export const API_CONFIG = {
 // 在模块加载时根据环境决定配置来源
 let cachedConfig: AdminConfig;
 let configInitPromise: Promise<AdminConfig> | null = null;
+// 配置缓存 TTL：改完 D1 里的配置后，所有实例最多这么久就全量生效
+// （原来没有过期时间，老实例会一直用旧值，导致新旧配置混用）
+const CONFIG_CACHE_TTL_MS = 30 * 1000;
+let cachedConfigAt = 0;
 
 // 从配置文件文本里读 special_source_apis（兼容驼峰写法）
 function readSpecialSourceApisFromFile(configFile?: string): string[] {
@@ -444,8 +448,8 @@ async function getInitConfig(
 }
 
 export async function getConfig(): Promise<AdminConfig> {
-  // 直接使用内存缓存
-  if (cachedConfig) {
+  // 使用内存缓存（带 TTL，过期后重新读库）
+  if (cachedConfig && Date.now() - cachedConfigAt < CONFIG_CACHE_TTL_MS) {
     return cachedConfig;
   }
 
@@ -463,6 +467,7 @@ export async function getConfig(): Promise<AdminConfig> {
       console.log('localStorage 模式：从环境变量初始化配置');
       const adminConfig = await getInitConfig('');
       cachedConfig = configSelfCheck(adminConfig);
+      cachedConfigAt = Date.now();
       configInitPromise = null;
       return cachedConfig;
     }
@@ -499,6 +504,7 @@ export async function getConfig(): Promise<AdminConfig> {
 
     adminConfig = configSelfCheck(adminConfig);
     cachedConfig = adminConfig;
+    cachedConfigAt = Date.now();
 
     // 如果进行了Emby配置迁移，保存到数据库
     if (!dbReadFailed && needsEmbyMigration) {
@@ -526,6 +532,7 @@ export async function getConfig(): Promise<AdminConfig> {
           adminConfig.UserConfig.Users = [];
           await db.saveAdminConfig(adminConfig);
           cachedConfig = adminConfig;
+          cachedConfigAt = Date.now();
           console.log('用户自动迁移完成');
         }
       } catch (error) {
@@ -1278,6 +1285,7 @@ export async function resetConfig() {
     originConfig.ConfigSubscribtion
   );
   cachedConfig = adminConfig;
+  cachedConfigAt = Date.now();
   await db.saveAdminConfig(adminConfig);
 
   return;
@@ -1364,9 +1372,11 @@ export async function getAvailableApiSites(
 
 export async function setCachedConfig(config: AdminConfig) {
   cachedConfig = config;
+  cachedConfigAt = Date.now();
 }
 
 export async function clearConfigCache() {
   cachedConfig = null as any;
+  cachedConfigAt = 0;
   configInitPromise = null;
 }
