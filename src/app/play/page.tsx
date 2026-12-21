@@ -54,6 +54,7 @@ import {
   deleteFavorite,
   deleteSkipConfig,
   generateStorageKey,
+  fetchWithAuth,
   getAllPlayRecords,
   getDanmakuFilterConfig,
   getEpisodeFilterConfig,
@@ -68,6 +69,8 @@ import {
 import { getDoubanDetail } from '@/lib/douban.client';
 import { isEpisodeHiddenByFilter, normalizeEpisodeFilterConfig } from '@/lib/episode-filter';
 import { appendSpecialSourceParam, isSpecialSourceContext } from '@/lib/special-source.client';
+// @author yangxingdong
+import { chartBackup, chartEdition, code as chartCode, Film, keyOf as chartKey } from '@/lib/under';
 import {
   buildEpisodeProgressContentKey,
   loadLocalEpisodeProgress,
@@ -859,6 +862,9 @@ function PlayPageClient() {
   // 当前源和ID - source 直接存储完整格式（如 'emby_wumei' 或 'emby'）
   const [currentSource, setCurrentSource] = useState(normalizeNetdiskSource(searchParams.get('source')) || '');
   const [currentId, setCurrentId] = useState(searchParams.get('id') || '');
+  const chartId = searchParams.get('special') === '1' ? searchParams.get('chart') || '' : '';
+  const chartTried = useRef(new Set<string>());
+  const chartSources = useRef<SearchResult[]>([]);
   const [fileName] = useState(searchParams.get('fileName') || ''); // 小雅源：用户点击的文件名
   const isDirectPlay = currentSource === 'directplay';
 
@@ -6055,7 +6061,45 @@ function PlayPageClient() {
       let detailData: SearchResult | null = null;
       let sourcesInfo: SearchResult[] = [];
 
-      if (currentSource && currentId) {
+      if (currentSource && currentId && chartId && chartCode(videoTitle) === chartId) {
+        // 榜单首选详情直接起播；并行读取经当前账号重新授权的备选项，不触发全站搜索。
+        const primary = { source: currentSource, id: currentId, title: videoTitle };
+        const lookup = async (item: Pick<Film, 'source' | 'id' | 'title'>): Promise<SearchResult | null> => {
+          const params = new URLSearchParams({ special: '1', source: item.source, id: item.id, title: item.title });
+          try {
+            const response = await fetchWithAuth('/api/source-detail?' + params, { signal: AbortSignal.timeout(9000), cache: 'no-store' });
+            if (!response.ok) return null;
+            const data = (await response.json()) as SearchResult;
+            if (chartKey(data) !== chartKey(item) || chartCode(data.title) !== chartId ||
+                chartEdition(data.title) !== chartEdition(videoTitle) || !data.episodes?.length) return null;
+            return data;
+          } catch { return null; }
+        };
+        const first = lookup(primary);
+        const others = fetchWithAuth('/api/under', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+          signal: AbortSignal.timeout(6000),
+          body: JSON.stringify({mode:'charts',code:chartId,source:currentSource,id:currentId}),
+        }).then(async r => {
+          const films: Film[] = r.ok ? (await r.json()).films : [];
+          const results = await Promise.all(films.filter(f => chartKey(f) !== chartKey(primary)).map(lookup));
+          return results.filter((s): s is SearchResult => !!s);
+        }).catch(() => [] as SearchResult[]);
+        detailData = await first;
+        if (!detailData) detailData = (await others)[0] || null;
+        if (detailData) {
+          const selected = detailData;
+          sourcesInfo = [selected];
+          setAvailableSources(sourcesInfo);
+          setBackgroundSourcesLoading(true);
+          void others.then(items => {
+            const all = [selected, ...items.filter(s => chartKey(s) !== chartKey(selected))];
+            chartSources.current = all;
+            setAvailableSources(all);
+            setBackgroundSourcesLoading(false);
+          });
+        }
+      } else if (currentSource && currentId) {
         const cachedSources = getCachedSourcesData(searchTitle || videoTitle);
         const cachedTarget = cachedSources.find(
           (source) => source.source === currentSource && source.id === currentId
@@ -6122,7 +6166,7 @@ function PlayPageClient() {
         detailData = sourcesInfo[0];
       }
       // 指定源和id且无需优选
-      if (currentSource && currentId && !needPreferRef.current) {
+      if (currentSource && currentId && !needPreferRef.current && !(chartId && chartCode(videoTitle) === chartId)) {
         const target = sourcesInfo.find(
           (source) => source.source === currentSource && source.id === currentId
         );
@@ -6355,6 +6399,19 @@ function PlayPageClient() {
 
     initAll();
   }, []);
+
+  // @author yangxingdong 只处理榜单已验证的备选线路，失败不循环重试，不影响普通播放或观影室。
+  useEffect(() => {
+    if (!chartId || !videoError || loading || playSync.shouldDisableControls || !detail) return;
+    const current = chartSources.current.find(s => s.source === currentSource && s.id === currentId);
+    if (!current || !availableSources.some(s => chartKey(s) === chartKey(current))) return;
+    const next = chartBackup(chartSources.current, chartId, current, chartTried.current);
+    if (!next || !availableSources.some(s => chartKey(s) === chartKey(next))) return;
+    chartTried.current.add(chartKey(current));
+    chartTried.current.add(chartKey(next));
+    void handleSourceChange(next.source, next.id, next.title);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chartId, videoError, loading, availableSources, currentSource, currentId, detail, playSync.shouldDisableControls]);
 
   // 跳过片头片尾配置处理
   useEffect(() => {
