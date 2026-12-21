@@ -137,9 +137,9 @@ export default function AdvancedRecommendationPage() {
 
   return (
     <PageLayout activePath='/advanced-recommendation'>
-      <div className='px-4 sm:px-10 py-4 sm:py-8 mb-10'>
+      <div className='app-section library-page'>
         <div className='mb-6'>
-          <h1 className='text-2xl font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2'>
+          <h1 className='library-title'>
             <Blend className='w-6 h-6 text-green-500' />
             高级推荐
           </h1>

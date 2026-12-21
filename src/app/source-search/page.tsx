@@ -497,13 +497,13 @@ function SourceSearchPageClient() {
 
   return (
     <PageLayout activePath='/source-search'>
-      <div className='px-4 sm:px-10 py-4 sm:py-8 overflow-visible mb-10'>
+      <div className='app-section library-page'>
         {/* 页面标题 */}
         <div className='mb-6'>
-          <h1 className='flex items-center gap-2 text-2xl font-bold text-gray-800 dark:text-gray-200'>
+          <h1 className='library-title'>
             源站寻片
             {isSpecialVersion && (
-              <span className='rounded-full bg-purple-100 px-2 py-0.5 text-xs font-medium text-purple-600 dark:bg-purple-900/30 dark:text-purple-400'>
+              <span className='library-badge bg-accent/10 text-accent'>
                 特殊源
               </span>
             )}

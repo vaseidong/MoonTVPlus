@@ -1815,10 +1815,11 @@ export function SearchPageClient({ searchBase = '/search' }: { searchBase?: stri
 
   return (
     <PageLayout activePath={searchBase}>
-      <div className='px-4 sm:px-10 py-4 sm:py-8 overflow-visible mb-10'>
+      <div className='app-section library-page'>
         {/* 搜索框 */}
-        <div className='mb-0'>
-          <form onSubmit={handleSearch} className='max-w-2xl mx-auto'>
+        <div className='mb-5'>
+          <h1 className='library-title mb-4'>搜索</h1>
+          <form onSubmit={handleSearch} className='max-w-3xl'>
             <div className='relative'>
               <Search className='absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400 dark:text-gray-500' />
               <input
@@ -1829,7 +1830,7 @@ export function SearchPageClient({ searchBase = '/search' }: { searchBase?: stri
                 onFocus={handleInputFocus}
                 placeholder='搜索电影、电视剧...'
                 autoComplete='off'
-                className='w-full h-12 rounded-lg bg-gray-50/80 py-3 pl-10 pr-12 text-sm text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-green-400 focus:bg-white border border-gray-200/50 shadow-sm dark:bg-gray-800 dark:text-gray-300 dark:placeholder-gray-500 dark:focus:bg-gray-700 dark:border-gray-700'
+                className='app-field w-full h-12 pl-11 pr-12 text-base'
               />
 
               {/* 清除按钮 */}
@@ -1841,7 +1842,7 @@ export function SearchPageClient({ searchBase = '/search' }: { searchBase?: stri
                     setShowSuggestions(false);
                     document.getElementById('searchInput')?.focus();
                   }}
-                  className='absolute right-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors dark:text-gray-500 dark:hover:text-gray-300'
+                  className='absolute right-1 top-1/2 inline-flex items-center justify-center h-11 w-11 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors dark:text-gray-500 dark:hover:text-gray-300'
                   aria-label='清除搜索内容'
                 >
                   <X className='h-5 w-5' />
@@ -1983,7 +1984,7 @@ export function SearchPageClient({ searchBase = '/search' }: { searchBase?: stri
                             setViewMode(viewMode === 'agg' ? 'all' : 'agg')
                           }
                         />
-                        <div className='h-5 w-9 rounded-full bg-gray-300 transition-colors peer-checked:bg-green-500 dark:bg-gray-600'></div>
+                        <div className='h-5 w-9 rounded-full bg-gray-300 transition-colors peer-checked:bg-accent dark:bg-gray-600'></div>
                         <div className='absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-4'></div>
                       </div>
                     </label>
@@ -2001,7 +2002,7 @@ export function SearchPageClient({ searchBase = '/search' }: { searchBase?: stri
                               setPrivateLibraryOnly(e.target.checked)
                             }
                           />
-                          <div className='h-5 w-9 rounded-full bg-gray-300 transition-colors peer-checked:bg-green-500 dark:bg-gray-600'></div>
+                          <div className='h-5 w-9 rounded-full bg-gray-300 transition-colors peer-checked:bg-accent dark:bg-gray-600'></div>
                           <div className='absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-4'></div>
                         </div>
                       </label>
@@ -2222,7 +2223,7 @@ export function SearchPageClient({ searchBase = '/search' }: { searchBase?: stri
                                   setViewMode(viewMode === 'agg' ? 'all' : 'agg')
                                 }
                               />
-                              <div className='h-5 w-9 rounded-full bg-gray-300 transition-colors peer-checked:bg-green-500 dark:bg-gray-600'></div>
+                              <div className='h-5 w-9 rounded-full bg-gray-300 transition-colors peer-checked:bg-accent dark:bg-gray-600'></div>
                               <div className='absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-4'></div>
                             </div>
                           </label>
@@ -2240,7 +2241,7 @@ export function SearchPageClient({ searchBase = '/search' }: { searchBase?: stri
                                     setPrivateLibraryOnly(e.target.checked)
                                   }
                                 />
-                                <div className='h-5 w-9 rounded-full bg-gray-300 transition-colors peer-checked:bg-green-500 dark:bg-gray-600'></div>
+                                <div className='h-5 w-9 rounded-full bg-gray-300 transition-colors peer-checked:bg-accent dark:bg-gray-600'></div>
                                 <div className='absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-4'></div>
                               </div>
                             </label>
@@ -2614,4 +2615,3 @@ export function SearchPageClient({ searchBase = '/search' }: { searchBase?: stri
     </PageLayout>
   );
 }
-

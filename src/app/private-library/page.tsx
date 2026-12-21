@@ -597,10 +597,10 @@ export default function PrivateLibraryPage() {
 
   return (
     <PageLayout activePath='/private-library'>
-      <div className='container mx-auto px-4 py-6'>
+      <div className='app-section library-page'>
         <div className='mb-6 flex justify-between items-start'>
           <div>
-            <h1 className='text-2xl font-bold text-gray-900 dark:text-gray-100'>
+            <h1 className='library-title'>
               私人影库
             </h1>
             <p className='text-sm text-gray-500 dark:text-gray-400 mt-1'>
