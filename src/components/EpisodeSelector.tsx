@@ -312,11 +312,10 @@ interface EpisodeSelectorProps {
   /** 预计算的测速结果，避免重复测速 */
   precomputedVideoInfo?: Map<string, VideoInfo>;
   /** 弹幕相关 */
-  onDanmakuSelect?: (selection: DanmakuSelection) => void;
+  onDanmakuSelect?: (selection: DanmakuSelection, episodes: DanmakuEpisode[]) => void;
   currentDanmakuSelection?: DanmakuSelection | null;
   onUploadDanmaku?: (comments: DanmakuComment[]) => void;
-  /** 手动选集弹幕时回传该源的完整分集列表，供刷新分集标题 */
-  onDanmakuEpisodesLoaded?: (episodes: DanmakuEpisode[]) => void;
+  danmakuScope?: string;
   /** 观影室房员状态 - 禁用选集和换源，但保留弹幕 */
   isRoomMember?: boolean;
   /** 外层使用 TMDB 背景图时，提升深色文字对比度 */
@@ -356,7 +355,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
   onDanmakuSelect,
   currentDanmakuSelection,
   onUploadDanmaku,
-  onDanmakuEpisodesLoaded,
+  danmakuScope,
   isRoomMember = false,
   useLightTextOnBackdrop = false,
   episodeFilterConfig = null,
@@ -1547,12 +1546,12 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
       {activeTab === 'danmaku' && onDanmakuSelect && (
         <div className='flex-1 min-h-0 overflow-hidden'>
           <DanmakuPanel
+            key={danmakuScope}
             videoTitle={videoTitle || ''}
             currentEpisodeIndex={value - 1}
             onDanmakuSelect={onDanmakuSelect}
             currentSelection={currentDanmakuSelection || null}
             onUploadDanmaku={onUploadDanmaku}
-            onEpisodesLoaded={onDanmakuEpisodesLoaded}
           />
         </div>
       )}

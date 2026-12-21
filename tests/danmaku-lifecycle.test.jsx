@@ -1,0 +1,177 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { useEpisodeDanmaku } from '@/hooks/useEpisodeDanmaku';
+import { resolveDanmaku } from '@/lib/danmaku/playback';
+
+jest.mock('@/lib/danmaku/playback', () => ({
+  ...jest.requireActual('@/lib/danmaku/playback'),
+  resolveDanmaku: jest.fn(),
+}));
+jest.mock('@/lib/danmaku/traditional-to-simplified', () => ({
+  convertDanmakuText: (t) => t,
+}));
+const video = {
+  source: 'x',
+  id: '1',
+  title: '星河',
+  year: '2025',
+  episodes: ['a', 'b'],
+  episodes_titles: ['第1集', '第2集'],
+};
+const resultFor = (episodeId) => ({
+  comments: [{ p: '1,1', m: `弹幕${episodeId}`, cid: episodeId }],
+  selection: {
+    animeId: 2,
+    animeTitle: '星河',
+    episodeId,
+    episodeTitle: `第${episodeId}集`,
+  },
+});
+function player() {
+  const plugin = {
+    reset: jest.fn(),
+    config: jest.fn(),
+    load: jest.fn(),
+    show: jest.fn(),
+    hide: jest.fn(),
+  };
+  return {
+    plugins: { artplayerPluginDanmuku: plugin },
+    emit: jest.fn(),
+    notice: {},
+  };
+}
+const ref = (current) => ({ current });
+function setup() {
+  const owner = player();
+  const args = {
+    video,
+    index: 0,
+    player: ref(owner),
+    plugin: ref(null),
+    filter: ref(null),
+    settings: ref({
+      speed: 5,
+      opacity: 1,
+      fontSize: 20,
+      marginTop: 4,
+      marginBottom: 8,
+      synchronousPlayback: true,
+    }),
+  };
+  const hook = renderHook((props) => useEpisodeDanmaku(props), {
+    initialProps: args,
+  });
+  act(() => hook.result.current.attach(owner));
+  return { ...hook, owner, args, plugin: args.plugin.current };
+}
+let pending;
+beforeEach(() => {
+  pending = [];
+  localStorage.clear();
+  sessionStorage.clear();
+  resolveDanmaku
+    .mockReset()
+    .mockImplementation(
+      (video, i, signal, request) =>
+        new Promise((done) => pending.push({ done, video, i, signal, request }))
+    );
+});
+const finish = async (i, data) =>
+  act(async () => {
+    pending[i].done(data);
+  });
+
+test('上集比下集晚返回也不上屏，切到同下标的其他片源清屏并丢弃旧弹窗', async () => {
+  const { result, rerender, args, owner, plugin } = setup();
+  expect(pending).toHaveLength(1);
+  rerender({ ...args, index: 1 });
+  expect(pending[0].signal.aborted).toBe(true);
+  await finish(1, resultFor(2));
+  await finish(0, resultFor(1));
+  expect(result.current.selection.episodeId).toBe(2);
+  expect(plugin.config.mock.calls.at(-1)[0].danmuku[0].text).toBe('弹幕2');
+  rerender({ ...args, index: 1, video: { ...video, source: 'y' } });
+  expect(result.current.selection).toBeNull();
+  expect(plugin.config.mock.calls.at(-1)[0].danmuku).toEqual([]);
+  expect(owner.emit).toHaveBeenCalledWith('danmaku:loaded');
+  rerender({ ...args, index: 1, video: { ...video, activeLine: 'line2' } });
+  await finish(2, { choices: [{ animeId: 5 }] });
+  expect(result.current.choices).toEqual([]);
+  expect(result.current.loading).toBe(true);
+  await finish(3, {});
+  expect(result.current.loading).toBe(false);
+  expect(result.current.selection).toBeNull();
+});
+
+test('手选优先；切回同一集仍不接受上一次访问的回包或手动上传回调', async () => {
+  const { result, rerender, args, plugin } = setup();
+  const oldSelect = result.current.select;
+  act(() => {
+    result.current.select({ manual: resultFor(42).selection });
+  });
+  expect(pending[0].signal.aborted).toBe(true);
+  await finish(1, resultFor(42));
+  expect(result.current.selection.episodeId).toBe(42);
+  rerender({ ...args, index: 1 });
+  rerender({ ...args });
+  act(() => {
+    oldSelect({ upload: resultFor(99).comments });
+  });
+  expect(pending).toHaveLength(4);
+  await finish(3, resultFor(3));
+  await finish(0, resultFor(1));
+  expect(plugin.config.mock.calls.at(-1)[0].danmuku[0].text).toBe('弹幕3');
+});
+
+test('销毁立即撤销；重建重新加载，旧 ready 和旧 destroy 不影响新播放器', async () => {
+  const { result, args, owner, unmount } = setup();
+  const next = player();
+  act(() => {
+    result.current.detach(owner);
+    args.player.current = next;
+    result.current.attach(next);
+  });
+  expect(pending[0].signal.aborted).toBe(true);
+  act(() => {
+    result.current.attach(owner);
+    result.current.detach(owner);
+    result.current.attach(next);
+  });
+  expect(pending).toHaveLength(2);
+  await finish(0, resultFor(1));
+  expect(result.current.selection).toBeNull();
+  await finish(1, resultFor(2));
+  expect(result.current.selection.episodeId).toBe(2);
+  act(() => {
+    result.current.preload();
+  });
+  expect(pending[2].i).toBe(1);
+  unmount();
+  expect(pending[2].signal.aborted).toBe(true);
+});
+
+test('禁用自动加载不会弹窗或预加载，手选仍可用并遵守过滤、上限与显示开关', async () => {
+  localStorage.setItem('disableAutoLoadDanmaku', 'true');
+  localStorage.setItem('danmaku_display_enabled', 'false');
+  localStorage.setItem('danmakuMaxCount', '1');
+  const { result, args, plugin } = setup();
+  act(() => {
+    result.current.preload();
+  });
+  expect(pending).toHaveLength(0);
+  expect(result.current.settled).toBe(true);
+  args.filter.current = {
+    rules: [{ type: 'normal', enabled: true, keyword: '弹幕1' }],
+  };
+  act(() => {
+    result.current.select({ manual: resultFor(4).selection });
+  });
+  await finish(0, {
+    ...resultFor(4),
+    comments: [1, 2, 3].map((i) => resultFor(i).comments[0]),
+  });
+  await waitFor(() => expect(result.current.count).toBe(1));
+  expect(plugin.hide).toHaveBeenCalled();
+  expect(result.current.selection.danmakuOriginalCount).toBe(2);
+  expect(plugin.config.mock.calls.at(-1)[0].danmuku[0].text).toBe('弹幕2');
+});

@@ -53,11 +53,12 @@ export {
 
 // 搜索动漫
 export async function searchAnime(
-  keyword: string
+  keyword: string,
+  signal?: AbortSignal
 ): Promise<DanmakuSearchResponse> {
   try {
     const url = `/api/danmaku/search?keyword=${encodeURIComponent(keyword)}`;
-    const response = await fetch(url);
+    const response = await fetch(url, { signal });
 
     if (!response.ok) {
       throw new Error('弹幕服务器连接异常，请检查你的设置');
@@ -66,7 +67,7 @@ export async function searchAnime(
     const data = (await response.json()) as DanmakuSearchResponse;
     return data;
   } catch (error) {
-    console.error('搜索动漫失败:', error);
+    if (!signal?.aborted) console.error('搜索动漫失败:', error);
     return {
       errorCode: -1,
       success: false,
@@ -112,11 +113,12 @@ export async function matchAnime(
 
 // 获取剧集列表
 export async function getEpisodes(
-  animeId: number
+  animeId: number,
+  signal?: AbortSignal
 ): Promise<DanmakuEpisodesResponse> {
   try {
     const url = `/api/danmaku/episodes?animeId=${animeId}`;
-    const response = await fetch(url);
+    const response = await fetch(url, { signal });
 
     if (!response.ok) {
       throw new Error('弹幕服务器连接异常，请检查你的设置');
@@ -125,7 +127,7 @@ export async function getEpisodes(
     const data = (await response.json()) as DanmakuEpisodesResponse;
     return data;
   } catch (error) {
-    console.error('获取剧集列表失败:', error);
+    if (!signal?.aborted) console.error('获取剧集列表失败:', error);
     return {
       errorCode: -1,
       success: false,
@@ -146,6 +148,7 @@ export async function getDanmakuById(
   episodeIndex?: number,
   options?: {
     bypassCache?: boolean;
+    signal?: AbortSignal;
   },
   metadata?: {
     animeId?: number;
@@ -156,55 +159,33 @@ export async function getDanmakuById(
   }
 ): Promise<DanmakuComment[]> {
   try {
-    // 1. 如果提供了 title 和 episodeIndex，先尝试从缓存读取
+    const signal = options?.signal;
+    if (signal?.aborted || !Number.isSafeInteger(episodeId) || episodeId <= 0) return [];
     if (title && episodeIndex !== undefined && !options?.bypassCache) {
-      const cachedData = await getDanmakuFromCache(title, episodeIndex);
-      if (cachedData) {
-        console.log(`[弹幕缓存] 使用缓存: title=${title}, episodeIndex=${episodeIndex}, 数量=${cachedData.comments.length}`);
-        return cachedData.comments;
-      }
-      console.log(`[弹幕缓存] 缓存未命中，从 API 获取: title=${title}, episodeIndex=${episodeIndex}`);
-    } else if (title && episodeIndex !== undefined && options?.bypassCache) {
-      console.log(`[弹幕缓存] 手动选择，跳过缓存读取: title=${title}, episodeIndex=${episodeIndex}, episodeId=${episodeId}`);
-    } else {
-      console.log(`[弹幕缓存] 未提供 title/episodeIndex，跳过缓存: episodeId=${episodeId}`);
+      const cached = await getDanmakuFromCache(title, episodeIndex);
+      if (signal?.aborted) return [];
+      const stored = cached?.metadata;
+      if (cached?.comments.length && stored?.episodeId === episodeId &&
+          stored.animeId === metadata?.animeId && stored.episodeTitle === metadata?.episodeTitle &&
+          stored.animeTitle === metadata?.animeTitle) return cached.comments;
     }
-
-    // 2. 缓存未命中，从 API 获取
-    const url = `/api/danmaku/comment?episodeId=${episodeId}`;
-    const response = await fetch(url);
-
-    if (!response.ok) {
-      throw new Error('弹幕服务器连接异常，请检查你的设置');
-    }
-
+    const response = await fetch(`/api/danmaku/comment?episodeId=${episodeId}`, { signal });
+    if (!response.ok) throw new Error('弹幕服务器连接异常，请检查你的设置');
     const data = (await response.json()) as DanmakuCommentsResponse;
-    const comments = data.comments || [];
-
-    // 3. 如果提供了 title 和 episodeIndex，保存到缓存
-    if (comments.length > 0 && title && title.trim() !== '' && episodeIndex !== undefined && episodeIndex >= 0) {
+    if (signal?.aborted || !Array.isArray(data.comments)) return [];
+    const comments = data.comments;
+    if (comments.length && title && episodeIndex !== undefined) {
       try {
-        console.log(`[弹幕缓存] 尝试保存缓存: title="${title}", episodeIndex=${episodeIndex}, 数量=${comments.length}`);
         await saveDanmakuToCache(title, episodeIndex, comments, {
-          animeId: metadata?.animeId,
-          episodeId: episodeId,
-          animeTitle: metadata?.animeTitle,
-          episodeTitle: metadata?.episodeTitle,
-          searchKeyword: metadata?.searchKeyword,
-          danmakuCount: metadata?.danmakuCount ?? comments.length,
-        });
-        console.log(`[弹幕缓存] 已缓存: title=${title}, episodeIndex=${episodeIndex}, 数量=${comments.length}`);
-      } catch (cacheError) {
-        console.error('[弹幕缓存] 保存缓存失败:', cacheError);
-        // 缓存失败不影响返回结果
+          ...metadata, episodeId, danmakuCount: comments.length,
+        }, signal);
+      } catch (error) {
+        if (!signal?.aborted) console.error('[弹幕缓存] 保存缓存失败:', error);
       }
-    } else {
-      console.log(`[弹幕缓存] 不满足缓存条件: title="${title}", episodeIndex=${episodeIndex}, comments.length=${comments.length}`);
     }
-
-    return comments;
+    return signal?.aborted ? [] : comments;
   } catch (error) {
-    console.error('获取弹幕失败:', error);
+    if (!options?.signal?.aborted) console.error('获取弹幕失败:', error);
     return [];
   }
 }

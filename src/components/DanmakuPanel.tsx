@@ -15,11 +15,9 @@ import type {
 interface DanmakuPanelProps {
   videoTitle: string;
   currentEpisodeIndex: number;
-  onDanmakuSelect: (selection: DanmakuSelection) => void;
+  onDanmakuSelect: (selection: DanmakuSelection, episodes: DanmakuEpisode[]) => void;
   currentSelection: DanmakuSelection | null;
   onUploadDanmaku?: (comments: DanmakuComment[]) => void;
-  // 手动选集时回传该弹幕源的完整分集列表，供选集面板刷新分集标题
-  onEpisodesLoaded?: (episodes: DanmakuEpisode[]) => void;
 }
 
 export default function DanmakuPanel({
@@ -28,8 +26,14 @@ export default function DanmakuPanel({
   onDanmakuSelect,
   currentSelection,
   onUploadDanmaku,
-  onEpisodesLoaded,
 }: DanmakuPanelProps) {
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  const beginRequest = useCallback(() => {
+    pending.current?.abort();
+    pending.current = new AbortController();
+    return pending.current.signal;
+  }, []);
   const [searchKeyword, setSearchKeyword] = useState('');
   const [searchResults, setSearchResults] = useState<DanmakuAnime[]>([]);
   const [selectedAnime, setSelectedAnime] = useState<DanmakuAnime | null>(null);
@@ -54,11 +58,17 @@ export default function DanmakuPanel({
       return;
     }
 
+    const signal = beginRequest();
     setIsSearching(true);
+    setSearchResults([]);
+    setSelectedAnime(null);
+    setEpisodes([]);
+    setIsLoadingEpisodes(false);
     setSearchError(null);
 
     try {
-      const response = await searchAnime(keyword.trim());
+      const response = await searchAnime(keyword.trim(), signal);
+      if (signal.aborted) return;
 
       if (response.success && response.animes.length > 0) {
         setSearchResults(response.animes);
@@ -70,36 +80,44 @@ export default function DanmakuPanel({
         );
       }
     } catch (error) {
+      if (signal.aborted) return;
       console.error('搜索失败:', error);
       setSearchError('搜索失败，请检查弹幕 API 服务是否正常运行');
       setSearchResults([]);
     } finally {
-      setIsSearching(false);
+      if (!signal.aborted) setIsSearching(false);
     }
-  }, []);
+  }, [beginRequest]);
 
   // 选择动漫，加载剧集列表
   const handleAnimeSelect = useCallback(async (anime: DanmakuAnime) => {
+    const signal = beginRequest();
     setSelectedAnime(anime);
+    setEpisodes([]);
+    setSearchError(null);
     setIsLoadingEpisodes(true);
 
     try {
-      const response = await getEpisodes(anime.animeId);
+      const response = await getEpisodes(anime.animeId, signal);
+      if (signal.aborted) return;
 
       if (response.success && response.bangumi.episodes.length > 0) {
+        // 以实际目录的标题为准，平台可能对搜索结果和目录使用不同分类标签。
+        setSelectedAnime({ ...anime, animeTitle: response.bangumi.animeTitle || anime.animeTitle });
         setEpisodes(response.bangumi.episodes);
       } else {
         setEpisodes([]);
         setSearchError('该剧集暂无弹幕信息');
       }
     } catch (error) {
+      if (signal.aborted) return;
       console.error('获取剧集失败:', error);
       setEpisodes([]);
       setSearchError('获取剧集失败');
     } finally {
-      setIsLoadingEpisodes(false);
+      if (!signal.aborted) setIsLoadingEpisodes(false);
     }
-  }, []);
+  }, [beginRequest]);
 
   // 选择剧集
   const handleEpisodeSelect = useCallback(
@@ -114,17 +132,17 @@ export default function DanmakuPanel({
         searchKeyword: searchKeyword.trim() || undefined, // 使用当前搜索框的关键词
       };
 
-      // 回传完整分集列表，让选集面板据此刷新分集标题（弹幕优先）
-      if (episodes.length > 0) {
-        onEpisodesLoaded?.(episodes);
-      }
-      onDanmakuSelect(selection);
+      // 分集和目录一起提交，避免旧请求更新新源的标题。
+      pending.current?.abort();
+      onDanmakuSelect(selection, episodes);
     },
-    [selectedAnime, searchKeyword, episodes, onEpisodesLoaded, onDanmakuSelect]
+    [selectedAnime, searchKeyword, episodes, onDanmakuSelect]
   );
 
   // 回到搜索结果
   const handleBackToResults = useCallback(() => {
+    pending.current?.abort();
+    setIsLoadingEpisodes(false);
     setSelectedAnime(null);
     setEpisodes([]);
     setEpisodeGroupIndex(0);
@@ -132,10 +150,9 @@ export default function DanmakuPanel({
 
   // 判断当前剧集是否已选中
   const isEpisodeSelected = useCallback(
-    (episodeId: number) => {
-      return currentSelection?.episodeId === episodeId;
-    },
-    [currentSelection]
+    (episodeId: number) => currentSelection?.animeId === selectedAnime?.animeId &&
+      currentSelection?.episodeId === episodeId,
+    [currentSelection, selectedAnime]
   );
 
   // 处理文件上传
@@ -148,9 +165,13 @@ export default function DanmakuPanel({
       return;
     }
 
+    const signal = beginRequest();
+    setIsSearching(false);
+    setIsLoadingEpisodes(false);
     try {
       const text = await file.text();
       const { parseXmlDanmaku } = await import('@/lib/danmaku/xml-parser');
+      if (signal.aborted) return;
       const comments = parseXmlDanmaku(text);
 
       if (comments.length === 0) {
@@ -161,14 +182,15 @@ export default function DanmakuPanel({
       onUploadDanmaku?.(comments);
       setSearchError(null);
     } catch (error) {
+      if (signal.aborted) return;
       console.error('上传弹幕失败:', error);
       setSearchError('弹幕文件解析失败');
     } finally {
-      if (fileInputRef.current) {
+      if (!signal.aborted && fileInputRef.current) {
         fileInputRef.current.value = '';
       }
     }
-  }, [onUploadDanmaku]);
+  }, [beginRequest, onUploadDanmaku]);
 
   // 当视频标题首次加载时，初始化搜索关键词（仅执行一次）
   useEffect(() => {
@@ -180,11 +202,15 @@ export default function DanmakuPanel({
 
   useEffect(() => {
     if (episodes.length > 0) {
-      setEpisodeGroupIndex(Math.floor(currentEpisodeIndex / episodesPerGroup));
+      const selected = currentSelection?.animeId === selectedAnime?.animeId
+        ? episodes.findIndex((ep) => ep.episodeId === currentSelection?.episodeId)
+        : -1;
+      const initial = selected >= 0 ? selected : currentEpisodeIndex;
+      setEpisodeGroupIndex(initial >= 0 && initial < episodes.length ? Math.floor(initial / episodesPerGroup) : 0);
     } else {
       setEpisodeGroupIndex(0);
     }
-  }, [episodes, currentEpisodeIndex]);
+  }, [episodes, currentEpisodeIndex, currentSelection?.animeId, currentSelection?.episodeId, selectedAnime?.animeId]);
 
   const episodeGroupCount = Math.ceil(episodes.length / episodesPerGroup);
 

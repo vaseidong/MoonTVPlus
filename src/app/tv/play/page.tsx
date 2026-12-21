@@ -27,6 +27,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -35,13 +36,11 @@ import {
 import { isAnimeCategoryText } from '@/lib/anime-keyword-expr';
 import {
   convertDanmakuFormat,
-  getDanmakuById,
-  getEpisodes,
   initDanmakuModule,
   loadDanmakuDisplayState,
   saveDanmakuDisplayState,
-  searchAnime,
 } from '@/lib/danmaku/api';
+import { resolveDanmaku } from '@/lib/danmaku/playback';
 import {
   type PlayRecord,
   generateStorageKey,
@@ -679,56 +678,31 @@ function TVPlayClient() {
     localStorage.setItem(TV_MUTED_KEY, String(muted));
   }, [muted, volume]);
 
-  useEffect(() => {
-    let alive = true;
-    async function loadDanmaku() {
-      setDanmakuItems([]);
-      setActiveDanmakuItems([]);
-      spawnedDanmakuRef.current.clear();
-      lastDanmakuTimeRef.current = timeRef.current.current;
-      if (!danmakuEnabled || !detail?.title) return;
-      try {
-        const search = await searchAnime(title || detail.title);
-        const anime = search.animes?.[0];
-        if (!alive || !anime?.animeId) return;
-        const eps = await getEpisodes(anime.animeId);
-        const ep =
-          eps.bangumi?.episodes?.[
-            Math.min(
-              episodeIndex,
-              Math.max(0, (eps.bangumi?.episodes?.length || 1) - 1)
-            )
-          ];
-        if (!alive || !ep?.episodeId) return;
-        const comments = await getDanmakuById(
-          ep.episodeId,
-          detail.title,
-          episodeIndex,
-          undefined,
-          {
-            animeId: anime.animeId,
-            animeTitle: anime.animeTitle,
-            episodeTitle: ep.episodeTitle,
-            searchKeyword: title || detail.title,
-          }
-        );
-        if (!alive) return;
-        lastDanmakuTimeRef.current = Math.max(
-          0,
-          timeRef.current.current - TV_DANMAKU_SEEK_WINDOW - 1
-        );
-        setDanmakuItems(
-          convertDanmakuFormat(comments).slice(0, TV_DANMAKU_MAX_ITEMS)
-        );
-      } catch {
-        if (alive) setDanmakuItems([]);
-      }
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setDanmakuItems([]);
+    setActiveDanmakuItems([]);
+    spawnedDanmakuRef.current.clear();
+    lastDanmakuTimeRef.current = timeRef.current.current;
+    if (danmakuEnabled && !loading && detail?.title) {
+      resolveDanmaku(detail, episodeIndex, signal, { tv: true })
+        .then(({ comments }) => {
+          if (signal.aborted || !comments?.length) return;
+          lastDanmakuTimeRef.current = Math.max(
+            0,
+            timeRef.current.current - TV_DANMAKU_SEEK_WINDOW - 1
+          );
+          setDanmakuItems(
+            convertDanmakuFormat(comments).slice(0, TV_DANMAKU_MAX_ITEMS)
+          );
+        })
+        .catch(() => {
+          if (!signal.aborted) setDanmakuItems([]);
+        });
     }
-    loadDanmaku();
-    return () => {
-      alive = false;
-    };
-  }, [danmakuEnabled, detail?.title, episodeIndex, title]);
+    return () => controller.abort();
+  }, [danmakuEnabled, detail, episodeIndex, loading]);
 
   useEffect(() => {
     if (!danmakuEnabled || danmakuItems.length === 0) {

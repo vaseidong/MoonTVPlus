@@ -88,7 +88,8 @@ export async function saveDanmakuToCache(
     episodeTitle?: string;
     searchKeyword?: string;
     danmakuCount?: number;
-  }
+  },
+  signal?: AbortSignal
 ): Promise<void> {
   // 验证参数
   if (!title || title.trim() === '') {
@@ -109,6 +110,10 @@ export async function saveDanmakuToCache(
 
   try {
     const db = await openDB();
+    if (signal?.aborted) {
+      db.close();
+      return;
+    }
     const transaction = db.transaction([STORE_NAME], 'readwrite');
     const objectStore = transaction.objectStore(STORE_NAME);
 
@@ -128,30 +133,22 @@ export async function saveDanmakuToCache(
       danmakuCount: metadata?.danmakuCount ?? comments.length, // 使用提供的数量或comments长度
     };
 
-    // 添加调试日志
-    console.log(`[弹幕缓存] 准备保存: cacheKey="${cacheKey}", title="${title}", episodeIndex=${episodeIndex}`);
-
     return new Promise((resolve, reject) => {
-      const request = objectStore.put(cacheData);
-
-      request.onsuccess = () => {
-        console.log(`弹幕已缓存: title=${title}, episodeIndex=${episodeIndex}, 数量=${comments.length}`);
-        resolve();
+      const cancel = () => {
+        try { transaction.abort(); } catch { /* 已提交 */ }
       };
-
-      request.onerror = (event) => {
-        console.error('保存弹幕缓存失败，详细信息:', {
-          error: (event.target as IDBRequest).error,
-          cacheKey,
-          title,
-          episodeIndex,
-        });
-        reject(new Error('保存弹幕缓存失败'));
-      };
-
-      transaction.oncomplete = () => {
+      const close = () => {
+        signal?.removeEventListener('abort', cancel);
         db.close();
       };
+      transaction.oncomplete = () => { close(); resolve(); };
+      transaction.onabort = () => {
+        close();
+        if (signal?.aborted) resolve();
+        else reject(transaction.error || new Error('保存弹幕缓存失败'));
+      };
+      signal?.addEventListener('abort', cancel, { once: true });
+      objectStore.put(cacheData);
     });
   } catch (error) {
     console.error('保存弹幕缓存失败:', error);
