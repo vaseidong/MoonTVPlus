@@ -32,6 +32,7 @@ import {
   subscribeToDataUpdates,
 } from '@/lib/db.client';
 import { parseCustomTimeFormat } from '@/lib/time';
+import { playerGestures } from '@/lib/player-gestures';
 import { TVBOX_LIVE_RELAY_PATH } from '@/lib/tvbox-live.shared';
 import { useLiveSync } from '@/hooks/useLiveSync';
 
@@ -2222,6 +2223,7 @@ function LivePageClient() {
           fastForward: false, // 直播不需要快进
           autoOrientation: true,
           lock: true,
+          plugins: [playerGestures],
           moreVideoAttr: {
             crossOrigin: 'anonymous',
             preload: 'metadata',

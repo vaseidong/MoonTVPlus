@@ -4,6 +4,8 @@ import { AlertTriangle, Download, Loader2, Play, Radio } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
+import { playerGestures } from '@/lib/player-gestures';
+
 import { useWebLiveSync } from '@/hooks/useWebLiveSync';
 
 import LoadingStyle, {
@@ -244,6 +246,7 @@ export default function WebLivePage() {
       container: artRef.current,
       url: videoUrl,
       isLive: true,
+      plugins: [playerGestures],
       autoplay: true,
       fullscreen: true,
       customType: {

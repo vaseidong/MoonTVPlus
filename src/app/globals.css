@@ -200,6 +200,13 @@ div[data-media-provider] video {
   object-fit: contain;
 }
 
+/* 手势只作用于视频或超分画布，字幕、弹幕和控制栏保持原亮度。 */
+.art-video-player > video.art-video,
+.art-video-player > canvas[data-mtv-picture] {
+  touch-action: pinch-zoom;
+  filter: var(--mtv-picture-filter, none);
+}
+
 .art-poster {
   background-size: contain !important; /* 使图片完整展示 */
   background-position: center center !important; /* 居中显示 */

@@ -107,6 +107,7 @@ import {
   setRecommendationCache,
 } from '@/lib/recommendations/cache';
 import { getIndexedDBVideoPlaybackUrl } from '@/lib/indexeddb-video-cache';
+import { playerGestures } from '@/lib/player-gestures';
 import { parseSeasonFromTitle } from '@/lib/season-parser';
 import type { VarietyGroup } from '@/lib/variety';
 import {
@@ -5361,6 +5362,7 @@ function PlayPageClient() {
 
       // 创建输出canvas（显示给用户的）
       outputCanvas = document.createElement('canvas');
+      outputCanvas.dataset.mtvPicture = '1';
       const container = artPlayerRef.current.template.$video.parentElement;
 
       outputCanvas.width = Math.floor(video.videoWidth * scale); // 确保是整数
@@ -8664,6 +8666,7 @@ function PlayPageClient() {
             },
           },
           plugins: [
+            playerGestures,
             ...(isPlaybackThumbnailDisabled()
               ? []
               : [
