@@ -2997,7 +2997,7 @@ export const UserMenu: React.FC = () => {
       />
 
       {/* 菜单面板 */}
-      <div className='fixed top-14 right-4 w-56 bg-white dark:bg-gray-900 rounded-lg shadow-xl z-[1001] border border-gray-200/50 dark:border-gray-700/50 overflow-hidden select-none'>
+      <div className='library-account fixed z-[1001] select-none'>
         {/* 用户信息区域 */}
         <div className='px-3 py-1 border-b border-gray-200 dark:border-gray-700 bg-gradient-to-r from-gray-50 to-gray-100/50 dark:from-gray-800 dark:to-gray-800/50'>
           <div className='flex items-start justify-between gap-3'>
@@ -3005,11 +3005,11 @@ export const UserMenu: React.FC = () => {
               onClick={handleOpenProfileCenter}
               className='flex items-center gap-3 rounded-xl px-2 py-1 text-left hover:bg-white/70 dark:hover:bg-gray-700/40 transition-colors'
             >
-              <div className='relative flex h-11 w-11 items-center justify-center rounded-full bg-blue-500 text-lg font-semibold text-white shadow-sm'>
+              <div className='relative flex h-11 w-11 items-center justify-center rounded-full bg-accent text-lg font-semibold text-on-accent shadow-sm'>
                 <span>{avatarText}</span>
                 {shouldShowRoleBadge && (
                   <span
-                    className={`absolute left-1/2 top-[calc(100%-6px)] z-10 -translate-x-1/2 inline-flex min-w-[26px] items-center justify-center whitespace-nowrap rounded-full px-1.5 py-[2px] text-[8px] leading-none font-medium shadow-sm ${roleBadgeClassName}`}
+                    className={`absolute left-1/2 top-[calc(100%-6px)] z-10 -translate-x-1/2 inline-flex min-w-[26px] items-center justify-center whitespace-nowrap rounded-md px-1.5 h-4 text-[10px] leading-none font-medium shadow-sm ${roleBadgeClassName}`}
                   >
                     {currentRoleText}
                   </span>
@@ -3048,7 +3048,7 @@ export const UserMenu: React.FC = () => {
             <Bell className='w-4 h-4 text-gray-500 dark:text-gray-400' />
             <span className='font-medium'>通知中心</span>
             {unreadCount > 0 && (
-              <span className='ml-auto px-2 py-0.5 text-xs font-medium bg-red-500 text-white rounded-full'>
+              <span className='ml-auto inline-flex items-center justify-center leading-none h-5 min-w-5 px-1.5 text-xs font-medium bg-red-500 text-white rounded-full'>
                 {unreadCount > 99 ? '99+' : unreadCount}
               </span>
             )}
@@ -3187,7 +3187,7 @@ export const UserMenu: React.FC = () => {
       />
 
       {/* 设置面板 */}
-      <div className='fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-xl max-h-[90vh] bg-white dark:bg-gray-900 rounded-xl shadow-xl z-[1001] flex flex-col'>
+      <div className='fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 library-settings z-[1001] flex flex-col'>
         {/* 内容容器 - 独立的滚动区域 */}
         <div
           className='flex-1 px-4 py-6 md:p-6 overflow-y-auto'
@@ -6281,8 +6281,9 @@ export const UserMenu: React.FC = () => {
       <div className='relative'>
         <button
           onClick={handleMenuClick}
-          className='w-10 h-10 p-2 rounded-full flex items-center justify-center text-gray-600 hover:bg-gray-200/50 dark:text-gray-300 dark:hover:bg-gray-700/50 transition-colors'
-          aria-label='User Menu'
+          className='app-icon-button p-3'
+          aria-label='用户菜单'
+          aria-expanded={isOpen}
         >
           <User className='w-full h-full' />
         </button>

@@ -2,7 +2,9 @@
 
 'use client';
 
-import { Blend, Cat, Clover, Container, Film, Globe, Home, Star, Tv, TvMinimalPlay, Users } from 'lucide-react';
+import { Blend, Cat, Clover, Container, Film, Globe, Home, Moon, Star, Tv, TvMinimalPlay, Users } from 'lucide-react';
+import { getAuthInfoFromBrowserCookie } from '@/lib/auth';
+import { isSpecialSourceEnabledOnDevice, SPECIAL_SOURCE_PATH } from '@/lib/special-source.client';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -28,9 +30,6 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
   };
   const currentActive = activePath ?? getCurrentFullPath();
 
-  if (pathname === '/watch-room/screen') {
-    return null;
-  }
 
   const [navItems, setNavItems] = useState([
     { icon: Home, label: '首页', href: '/' },
@@ -142,12 +141,16 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
       });
     }
 
-    // 特殊源入口不在导航展示，只能手动访问 /under
-
+    if (getAuthInfoFromBrowserCookie()?.role === 'owner') {
+      items.splice(4, 0, { icon: Moon, label: '月之暗面', href: isSpecialSourceEnabledOnDevice() ? SPECIAL_SOURCE_PATH : '/sp' });
+    }
     setNavItems(items);
-  }, [watchRoomContext?.isEnabled]);
+  }, [watchRoomContext?.isEnabled, pathname]);
+
+  if (pathname === '/watch-room/screen') return null;
 
   const isActive = (href: string) => {
+    if (href === SPECIAL_SOURCE_PATH) return pathname === SPECIAL_SOURCE_PATH;
     const typeMatch = href.match(/type=([^&]+)/)?.[1];
 
     // 解码URL以进行正确的比较
@@ -163,7 +166,8 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
 
   return (
     <nav
-      className='md:hidden fixed left-0 right-0 z-[600] bg-white/90 backdrop-blur-xl border-t border-gray-200/50 overflow-hidden dark:bg-gray-900/80 dark:border-gray-700/50'
+      aria-label='移动导航'
+      className='library-mobile-nav md:hidden fixed left-0 right-0 z-40 overflow-hidden'
       style={{
         /* 紧贴视口底部，同时在内部留出安全区高度 */
         bottom: 0,
@@ -183,23 +187,11 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
               <Link
                 href={item.href}
                 prefetch={false}
-                className='flex flex-col items-center justify-center w-full h-14 gap-1 text-xs'
+                aria-current={active ? 'page' : undefined}
+                className='relative flex h-14 w-full flex-col items-center justify-center gap-1 text-xs leading-none'
               >
-                <item.icon
-                  className={`h-6 w-6 ${active
-                    ? 'text-green-600 dark:text-green-400'
-                    : 'text-gray-500 dark:text-gray-400'
-                    }`}
-                />
-                <span
-                  className={
-                    active
-                      ? 'text-green-600 dark:text-green-400'
-                      : 'text-gray-600 dark:text-gray-300'
-                  }
-                >
-                  {item.label}
-                </span>
+                <item.icon size={21} strokeWidth={active ? 2.2 : 1.75} />
+                <span>{item.label}</span>
               </Link>
             </li>
           );

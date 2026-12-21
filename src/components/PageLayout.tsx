@@ -1,7 +1,10 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { Search } from 'lucide-react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+
+import { SPECIAL_SOURCE_PATH } from '@/lib/special-source.client';
 
 import { BackButton } from './BackButton';
 import MobileBottomNav from './MobileBottomNav';
@@ -15,11 +18,19 @@ import { VersionCheckProvider } from './VersionCheckProvider';
 interface PageLayoutProps {
   children: React.ReactNode;
   activePath?: string;
+  headerAction?: React.ReactNode;
   hideNavigation?: boolean; // 控制是否隐藏顶部和底部导航栏
 }
 
-const PageLayout = ({ children, activePath = '/', hideNavigation = false }: PageLayoutProps) => {
+const PageLayout = ({ children, activePath = '/', headerAction, hideNavigation: hidden = false }: PageLayoutProps) => {
   const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const hideNavigation = hidden || pathname === '/watch-room/screen';
+  const special = pathname === SPECIAL_SOURCE_PATH || pathname.startsWith(`${SPECIAL_SOURCE_PATH}/`) || params.get('special') === '1';
+  const searchHref = special ? SPECIAL_SOURCE_PATH : '/search';
+  const searching = pathname === '/search' || pathname === SPECIAL_SOURCE_PATH || pathname === '/source-search';
+  const showBack = ['/play', '/live', '/web-live'].includes(activePath);
   const [backgroundImage, setBackgroundImage] = useState('');
   const shouldShowSharedBackground = !hideNavigation && activePath !== '/play';
 
@@ -62,7 +73,7 @@ const PageLayout = ({ children, activePath = '/', hideNavigation = false }: Page
 
   return (
     <VersionCheckProvider>
-      <div className='relative w-full min-h-screen overflow-hidden'>
+      <div className={hideNavigation ? 'relative w-full' : 'library-layout relative min-h-screen'}>
         {shouldShowSharedBackground && backgroundImage && (
           <>
             <div
@@ -75,11 +86,11 @@ const PageLayout = ({ children, activePath = '/', hideNavigation = false }: Page
 
         {/* 移动端头部 */}
         {!hideNavigation && (
-          <MobileHeader showBackButton={['/play', '/live'].includes(activePath)} />
+          <MobileHeader showBackButton={showBack} searchHref={searching ? undefined : searchHref} headerAction={headerAction} />
         )}
 
         {/* 主要布局容器 */}
-        <div className='relative z-10 flex md:grid md:grid-cols-[auto_1fr] w-full min-h-screen md:min-h-auto'>
+        <div className='relative flex w-full'>
           {/* 侧边栏 - 桌面端显示，移动端隐藏 */}
           {!hideNavigation && (
             <div className='hidden md:block'>
@@ -88,30 +99,36 @@ const PageLayout = ({ children, activePath = '/', hideNavigation = false }: Page
           )}
 
           {/* 主内容区域 */}
-          <div className='relative min-w-0 flex-1 transition-all duration-300'>
-            {/* 桌面端左上角返回按钮 */}
-            {!hideNavigation && ['/play', '/live'].includes(activePath) && (
-              <div className='absolute top-3 left-1 z-20 hidden md:flex'>
-                <BackButton />
-              </div>
-            )}
-
-            {/* 桌面端顶部按钮 */}
+          <div className='relative min-w-0 flex-1'>
             {!hideNavigation && (
-              <div className='absolute top-2 right-4 z-20 hidden md:flex items-center gap-2'>
+              <header className='library-toolbar hidden md:flex'>
+                {showBack && <BackButton />}
+                {!searching && (
+                  <form
+                    role='search'
+                    className='library-quick-search'
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const query = String(new FormData(event.currentTarget).get('q') || '').trim();
+                      router.push(query ? `${searchHref}?q=${encodeURIComponent(query)}&type=video` : searchHref);
+                    }}
+                  >
+                    <Search size={18} aria-hidden='true' />
+                    <input name='q' type='search' aria-label='搜索影视' placeholder='搜索电影、剧集、动漫…' />
+                    <button type='submit'>搜索</button>
+                  </form>
+                )}
+                <div className='ml-auto flex items-center gap-1'>
+                {headerAction}
                 <ThemeToggle />
                 <UserMenu />
                 <UpdateNotification />
-              </div>
+                </div>
+              </header>
             )}
 
             {/* 主内容 */}
-            <main
-              className='flex-1 md:min-h-0 mb-14 md:mb-0 md:mt-0 mt-[calc(3rem+var(--safe-top))]'
-              style={{
-                paddingBottom: 'calc(3.5rem + env(safe-area-inset-bottom))',
-              }}
-            >
+            <main className={hideNavigation ? undefined : 'library-main'}>
               {children}
             </main>
           </div>
