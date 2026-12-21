@@ -93,6 +93,7 @@ import {
 } from '@/lib/recommendations/cache';
 import { getIndexedDBVideoPlaybackUrl } from '@/lib/indexeddb-video-cache';
 import { playerGestures } from '@/lib/player-gestures';
+import { watchWebOrientation } from '@/lib/player-orientation';
 import { parseSeasonFromTitle } from '@/lib/season-parser';
 import type { VarietyGroup } from '@/lib/variety';
 import {
@@ -128,7 +129,7 @@ import AIChatPanel from '@/components/AIChatPanel';
 import AIComments from '@/components/AIComments';
 import CorrectDialog from '@/components/CorrectDialog';
 import DanmakuFilterSettings from '@/components/DanmakuFilterSettings';
-import DanmakuStatus from '@/components/DanmakuStatus';
+import DanmakuStatus, { DanmakuSourceOverlay } from '@/components/DanmakuStatus';
 import DetailPanel from '@/components/DetailPanel';
 import DoubanComments from '@/components/DoubanComments';
 import DownloadEpisodeSelector from '@/components/DownloadEpisodeSelector';
@@ -1086,6 +1087,7 @@ function PlayPageClient() {
     scope: danmakuScope, selection: currentDanmakuSelection, catalog: danmakuCatalog,
     settled: danmakuAutoLoadSettled, loading: danmakuLoading, choices: danmakuMatches,
     error: danmakuError, retry: retryDanmaku, select: selectDanmaku,
+    hidden: danmakuHidden, count: danmakuCount, reveal: revealDanmaku, clearHidden: clearDanmakuHidden,
     attach: attachDanmaku, detach: detachDanmaku, dismiss: dismissDanmakuSources,
     preload: preloadNextEpisodeDanmaku,
   } = useEpisodeDanmaku({
@@ -8746,46 +8748,8 @@ function PlayPageClient() {
             });
           }
 
-          // iOS 设备：监听屏幕方向变化，自动调整全屏状态
-          if (isIOS && artPlayerRef.current) {
-            const handleOrientationChange = () => {
-              if (!artPlayerRef.current) return;
-
-              // 获取当前屏幕方向
-              const isLandscape = window.matchMedia('(orientation: landscape)').matches;
-              const isPortrait = window.matchMedia('(orientation: portrait)').matches;
-
-              console.log('[iOS] 屏幕方向变化:', {
-                isLandscape,
-                isPortrait,
-                fullscreenWeb: artPlayerRef.current.fullscreenWeb
-              });
-
-              // 如果在网页全屏状态下旋转到横屏，切换到正常全屏
-              if (artPlayerRef.current.fullscreenWeb && isLandscape) {
-                console.log('[iOS] 横屏模式：从网页全屏切换到正常全屏');
-                // 先退出网页全屏
-                artPlayerRef.current.fullscreenWeb = false;
-                // 延迟一下再进入正常全屏，确保布局已更新
-                setTimeout(() => {
-                  if (artPlayerRef.current) {
-                    artPlayerRef.current.fullscreenWeb = true;
-                  }
-                }, 100);
-              }
-            };
-
-            // 监听屏幕方向变化
-            window.addEventListener('orientationchange', handleOrientationChange);
-            // 也监听 resize 事件（某些设备上更可靠）
-            window.addEventListener('resize', handleOrientationChange);
-
-            // 清理函数
-            artPlayerRef.current.on('destroy', () => {
-              window.removeEventListener('orientationchange', handleOrientationChange);
-              window.removeEventListener('resize', handleOrientationChange);
-            });
-          }
+          // 不退出全屏或重建播放器，原地同步视频、弹幕层与触摸坐标。
+          watchWebOrientation(playerInstance);
 
           // 从 art.storage 读取弹幕设置并应用
           if (artPlayerRef.current) {
@@ -8830,11 +8794,14 @@ function PlayPageClient() {
             if (artPlayerRef.current) {
               // 监听弹幕显示/隐藏事件，保存开关状态到 localStorage
               artPlayerRef.current.on('artplayerPluginDanmuku:show', () => {
+                if (artPlayerRef.current !== playerInstance) return;
+                clearDanmakuHidden();
                 danmakuDisplayStateRef.current = true;
                 saveDanmakuDisplayState(true);
               });
 
               artPlayerRef.current.on('artplayerPluginDanmuku:hide', () => {
+                if (artPlayerRef.current !== playerInstance) return;
                 danmakuDisplayStateRef.current = false;
                 saveDanmakuDisplayState(false);
               });
@@ -10324,8 +10291,8 @@ function PlayPageClient() {
       )}
       {/* 弹幕源选择对话框 */}
       {danmakuMatches.length > 0 && (
-        <div className='fixed inset-0 z-[1000] flex items-center justify-center bg-black/60 backdrop-blur-sm'>
-          <div className='relative w-full max-w-2xl max-h-[80vh] mx-4 bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden'>
+        <DanmakuSourceOverlay target={danmakuStatusTarget}>
+          <div className='relative flex w-full max-w-2xl max-h-[95%] flex-col bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden'>
             {/* 标题栏 */}
             <div className='sticky top-0 z-10 bg-gradient-to-r from-green-500 to-emerald-600 px-6 py-4'>
               <h3 className='text-xl font-bold text-white flex items-center gap-2'>
@@ -10340,13 +10307,14 @@ function PlayPageClient() {
             </div>
 
             {/* 列表区域 */}
-            <div className='overflow-y-auto max-h-[60vh] p-4'>
-              <div className='space-y-4'>
+            <div className='min-h-0 overflow-y-auto overscroll-contain p-3'>
+              <div className='space-y-2'>
                 {danmakuMatches.map((anime, index) => (
                   <button
                     key={anime.animeId}
+                    type='button'
                     onClick={() => selectDanmaku({ source: anime })}
-                    className='w-full flex flex-col p-5 bg-gray-50 dark:bg-gray-700/50
+                    className='w-full flex flex-col p-3 bg-gray-50 dark:bg-gray-700/50
                              hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-all
                              duration-200 text-left group border-2 border-transparent
                              hover:border-green-500 hover:shadow-lg'
@@ -10453,7 +10421,7 @@ function PlayPageClient() {
               </button>
             </div>
           </div>
-        </div>
+        </DanmakuSourceOverlay>
       )}
 
       <div className='relative z-10 app-section library-page flex flex-col gap-3'>
@@ -10690,6 +10658,8 @@ function PlayPageClient() {
                   target={danmakuStatusTarget}
                   loading={danmakuLoading}
                   error={danmakuError}
+                  hiddenCount={danmakuHidden ? danmakuCount : 0}
+                  reveal={revealDanmaku}
                   retry={retryDanmaku}
                   dismiss={dismissDanmakuSources}
                 />

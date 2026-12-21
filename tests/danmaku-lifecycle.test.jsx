@@ -266,6 +266,21 @@ test('重新挂载同一播放器的新插件不会永久保留 loading', async 
   expect(result.current.selection.episodeId).toBe(2);
 });
 
+test('已下载但记忆开关关闭时可直接显示，不重新加载或影响下一集', async () => {
+  localStorage.setItem('danmaku_display_enabled', 'false');
+  const { result, plugin, args, rerender } = setup();
+  await finish(0, resultFor(1));
+  expect(result.current.hidden).toBe(true);
+  expect(plugin.show).not.toHaveBeenCalled();
+  act(() => result.current.reveal());
+  expect(plugin.show).toHaveBeenCalledTimes(1);
+  expect(result.current.hidden).toBeFalsy();
+  expect(pending).toHaveLength(1);
+  rerender({ ...args, index: 1 });
+  await finish(1, { comments: [] });
+  expect(result.current.hidden).toBeFalsy();
+});
+
 test('禁用自动加载不会弹窗或预加载，手选仍可用并遵守过滤、上限与显示开关', async () => {
   localStorage.setItem('disableAutoLoadDanmaku', 'true');
   localStorage.setItem('danmaku_display_enabled', 'false');

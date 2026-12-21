@@ -113,6 +113,7 @@ type State = {
   loading: boolean;
   error?: 'timeout' | 'failed';
   settled: boolean;
+  hidden?: boolean;
   count: number;
   original: number;
 };
@@ -232,6 +233,7 @@ export function useEpisodeDanmaku({
         if (!live()) return;
         const { selection, comments, choices } = result;
         const { rows, original } = prepare(comments || [], filter.current);
+        const hidden = rows.length > 0 && loadDanmakuDisplayState() === false;
         if (rows.length) {
           const s = settings.current;
           instance.config({
@@ -244,13 +246,14 @@ export function useEpisodeDanmaku({
           });
           instance.load();
           art.emit('danmaku:loaded');
-          if (loadDanmakuDisplayState() === false) instance.hide();
+          if (hidden) instance.hide();
           else instance.show();
         }
         if (!live()) return;
         setState({
           ...empty,
           settled: true,
+          hidden,
           choices: choices || [],
           catalog: result.catalog ?? catalog,
           selection: selection
@@ -326,8 +329,17 @@ export function useEpisodeDanmaku({
   }, [visit, run]);
   const dismiss = useCallback(() => {
     if (active.current === visit)
-      setState((s) => ({ ...s, choices: [], error: undefined }));
+      setState((s) => ({ ...s, choices: [], error: undefined, hidden: false }));
   }, [visit]);
+  const clearHidden = useCallback(() => {
+    setState((s) => s.hidden ? { ...s, hidden: false } : s);
+  }, []);
+  const reveal = useCallback(() => {
+    if (!state.hidden || active.current !== visit || !owner ||
+        player.current !== owner.art || plugin.current !== owner.instance) return;
+    owner.instance.show();
+    clearHidden();
+  }, [state.hidden, visit, owner, player, plugin, clearHidden]);
   // 连播按选集分组跳过非正片，预加载也必须使用同一目标。
   const preload = useCallback(
     (target?: number) => {
@@ -352,5 +364,5 @@ export function useEpisodeDanmaku({
     },
     [player]
   );
-  return { ...state, scope, select, retry, dismiss, attach, detach, preload };
+  return { ...state, scope, select, retry, dismiss, reveal, clearHidden, attach, detach, preload };
 }

@@ -2,7 +2,48 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
 
-import DanmakuStatus from '@/components/DanmakuStatus';
+import DanmakuStatus, { DanmakuSourceOverlay } from '@/components/DanmakuStatus';
+
+test('选源弹窗随播放器进出网页全屏、容器全屏，按钮不触发播放器点击', async () => {
+  const player = document.createElement('div');
+  document.body.append(player);
+  const hit = jest.fn();
+  const pick = jest.fn();
+  const view = render(
+    <div onClick={hit}>
+      <DanmakuSourceOverlay target={player}>
+        <button onClick={pick}>选择本集</button>
+      </DanmakuSourceOverlay>
+    </div>
+  );
+  try {
+    expect(view.container).toHaveTextContent('选择本集');
+    for (const mode of ['art-fullscreen-web', 'art-fullscreen']) {
+      player.classList.add(mode);
+      const button = await within(player).findByRole('button');
+      expect(screen.getAllByRole('dialog')).toHaveLength(1);
+      fireEvent.click(button);
+      expect(hit).not.toHaveBeenCalled();
+      player.classList.remove(mode);
+      await within(view.container).findByRole('button');
+      expect(player).toBeEmptyDOMElement();
+    }
+    expect(pick).toHaveBeenCalledTimes(2);
+  } finally {
+    view.unmount();
+    player.remove();
+  }
+});
+
+test('弹幕已载入但隐藏时提示数量，可直接打开而不重试', () => {
+  const reveal = jest.fn();
+  const retry = jest.fn();
+  render(<DanmakuStatus target={null} hiddenCount={12} reveal={reveal} retry={retry} dismiss={jest.fn()} />);
+  expect(screen.getByRole('status')).toHaveTextContent('12');
+  fireEvent.click(screen.getByRole('button', { name: '显示弹幕' }));
+  expect(reveal).toHaveBeenCalledTimes(1);
+  expect(retry).not.toHaveBeenCalled();
+});
 
 test('移入全屏、退出和播放器重建时只有一个弹幕提示，重试及关闭可用', () => {
   const container = document.createElement('div');
