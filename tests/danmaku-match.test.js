@@ -73,6 +73,28 @@ test('不按位置也不夹到末项；日期必须能对应，先导片可按�
   ).toBeNull();
 });
 
+test('月日紧接明确期号时可核对完整日期或期号，保留上下和版本，拒绝冲突', () => {
+  const directory = catalog([
+    '【migu】 1112第5期（下）：下半场',
+    '【migu】 1112第5期（上）：上半场',
+    '【migu】 1105第4期（上）：出发',
+  ]);
+  for (const title of ['第20261112期上', '20261112上', '20261112第5期上', '第5期上']) {
+    expect(match(video([title, '第20261112期下', '沉浸版第5期上']), directory)).toBe(2);
+  }
+  expect(match(video(['第20261112期下']), directory)).toBe(1);
+  for (const title of ['20261113第5期上', '20261112第4期上', '第20251112期上', '第5期', '第5期上沉浸版']) {
+    expect(match(video([title]), directory)).toBeNull();
+  }
+  for (const label of ['1112上', '1131第5期上', '2026第5期上', '1112第5期上：出发 2026-11-13期']) {
+    expect(match(video(['第5期上']), catalog([label]))).toBeNull();
+  }
+  expect(match(video(['第20261112期上', '第5期上']), directory)).toBeNull();
+  expect(match(video(['第20261112期上']), catalog(['1112第5期上', '1112第6期上']))).toBeNull();
+  expect(match({ ...video(['第5期上']), year: '' }, catalog(['1112第5期上'], title))).toBeNull();
+  expect(match(video(['第5期上']), catalog(['1112第5期上：出发 2026-11-12期']))).toBe(1);
+});
+
 test('正片、纯享、花絮、分段不能串；重复或信息不足时拒绝自动匹配', () => {
   for (const [a, b] of [
     ['第1期上', '第1期下'],

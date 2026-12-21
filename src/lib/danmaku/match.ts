@@ -88,8 +88,22 @@ const dateToken = /第?(?:\d{4}|\d{2})[年./-]?\d{2}[月./-]?\d{2}日?期?/;
 const editionToken =
   /纯享|加更|加长|会员|特辑|回顾|花絮|预告|精简|精编|彩蛋|番外|抢先|先导|未播|直拍|特别版|特别篇|导演版|删减|合集/;
 
-function varietyKey(raw: string) {
-  const text = label(raw).replace(/\s/g, '');
+function varietyKey(raw: string, year: number | null) {
+  let text = label(raw).replace(/\s/g, '');
+  // 部分平台用「1112第5期（上）」；仅在年份明确且紧接期号时识别月日。
+  const short = text.match(
+    /^(\d{4})(?=第(?:\d{1,4}|[一二三四五六七八九十]{1,3})期)/
+  );
+  if (short) {
+    if (!year || year < 1900 || year > 2100 || !Number.isInteger(year))
+      return null;
+    const stamp = `${year}${short[1]}`;
+    if (varietyEpisode(stamp).date !== stamp) return null;
+    const rest = text.slice(4);
+    const explicit = varietyEpisode(rest).date;
+    if (explicit && explicit !== stamp) return null;
+    text = explicit ? rest : stamp + rest;
+  }
   const { date } = varietyEpisode(text);
   // 日期可能附在简介末尾；简介里的数字与人名不是期号或版本。
   const body = date ? text.replace(dateToken, '') : text;
@@ -214,15 +228,20 @@ export function matchDanmakuEpisode(
   const ids = new Set(episodes.map((ep) => ep.episodeId));
   if (ids.size !== episodes.length) return null;
   if (isVariety(video)) {
-    const current = varietyKey(titles[index]);
+    const year =
+      Number(video.year) ||
+      showInfo(video.title).year ||
+      showInfo(catalog.animeTitle).year;
+    const key = (title: string) => varietyKey(title, year);
+    const current = key(titles[index]);
     if (!current) return null;
-    const candidates = episodes.map((e) => varietyKey(e.episodeTitle));
+    const candidates = episodes.map((e) => key(e.episodeTitle));
     const hits = candidates
       .map((key, i) => (sameIssue(current, key) ? i : -1))
       .filter((i) => i >= 0);
     if (hits.length !== 1) return null;
     const found = candidates[hits[0]];
-    if (titles.filter((t) => sameIssue(varietyKey(t), found)).length !== 1)
+    if (titles.filter((t) => sameIssue(key(t), found)).length !== 1)
       return null;
     return episodes[hits[0]];
   }
