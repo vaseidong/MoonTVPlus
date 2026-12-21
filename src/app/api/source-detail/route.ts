@@ -1277,6 +1277,10 @@ export async function GET(request: NextRequest) {
     }
 
     const result = await getDetailFromApiV2(apiSite, id);
+    // @author yangxingdong 专区播放详情不进入共享缓存。
+    if (specialOnly) {
+      return NextResponse.json(result, { headers: { 'Cache-Control': 'private, no-store' } });
+    }
 
     // 添加 proxyMode 到返回结果
     const resultWithProxy = {

@@ -86,7 +86,7 @@ export async function GET(request: NextRequest) {
     config.EmbyConfig.Sources.length > 0 &&
     config.EmbyConfig.Sources.some(s => s.enabled && s.ServerURL)
   );
-  const enabledScripts = privateOnly ? [] : await listEnabledSourceScripts();
+  const enabledScripts = privateOnly || specialOnly ? [] : await listEnabledSourceScripts();
 
   // 共享状态
   let streamClosed = false;

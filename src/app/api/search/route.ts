@@ -202,7 +202,7 @@ export async function GET(request: NextRequest) {
     })
   );
 
-  const scriptSummaries = privateOnly ? [] : await listEnabledSourceScripts();
+  const scriptSummaries = privateOnly || specialOnly ? [] : await listEnabledSourceScripts();
   const scriptPromises = scriptSummaries.map((script) =>
     Promise.race([
       (async () => {
@@ -324,6 +324,12 @@ export async function GET(request: NextRequest) {
 
     const cacheTime = await getCacheTime();
 
+    // @author yangxingdong 播放页的专区换源结果按用户隔离。
+    if (specialOnly) {
+      return NextResponse.json({ results: flattenedResults }, {
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
+    }
     if (flattenedResults.length === 0) {
       // no cache if empty
       return NextResponse.json({ results: [] }, { status: 200 });
