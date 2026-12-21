@@ -1,5 +1,11 @@
+/* eslint-env jest */
 import { getDanmakuById } from '@/lib/danmaku/api';
 import { getDanmakuFromCache, saveDanmakuToCache } from '@/lib/danmaku/cache';
+import {
+  episodeScope,
+  resolveDanmaku,
+  showScope,
+} from '@/lib/danmaku/playback';
 
 jest.mock('@/lib/danmaku/traditional-to-simplified', () => ({
   convertDanmakuText: (s) => s,
@@ -19,6 +25,7 @@ beforeEach(() => {
     json: async () => ({ comments }),
   }));
   getDanmakuFromCache.mockResolvedValue(null);
+  saveDanmakuToCache.mockResolvedValue(undefined);
 });
 afterAll(() => {
   global.fetch = oldFetch;
@@ -48,15 +55,9 @@ function network(animes = [source], list = episodes) {
   }));
 }
 const run = (i = 1, options = {}) =>
-  require('@/lib/danmaku/playback').resolveDanmaku(
-    video,
-    i,
-    new AbortController().signal,
-    options
-  );
+  resolveDanmaku(video, i, new AbortController().signal, options);
 
 test('同名、同下标的不同源/线路、年份、目录原名和播放集分别隔离，不落播放地址', () => {
-  const { episodeScope, showScope } = require('@/lib/danmaku/playback');
   const key = episodeScope(video, 1);
   expect(key).not.toContain('bb');
   expect(key).not.toBe(episodeScope(video, 0));
@@ -119,7 +120,6 @@ test('手动精确分集优先，自动预载不覆盖；即使同名换源也�
       : null
   );
   expect((await run(1, { background: true })).selection.episodeId).toBe(42);
-  const { resolveDanmaku } = require('@/lib/danmaku/playback');
   const changed = await resolveDanmaku(
     { ...video, source: 'b' },
     1,
@@ -144,7 +144,9 @@ test('TV 忽略不相干的首项，也不抢选年份不符的同名片源', as
     source,
   ]);
   expect((await run(1, { tv: true })).selection.animeId).toBe(9);
-  network([{ ...source, animeId: 8, animeTitle: '出游第四季(2023)【综艺】from qq' }]);
+  network([
+    { ...source, animeId: 8, animeTitle: '出游第四季(2023)【综艺】from qq' },
+  ]);
   expect((await run(1, { tv: true })).comments).toBeUndefined();
 });
 
@@ -153,7 +155,9 @@ test('手选后目录 ID 被回收，非对应分集不自动请求评论', asyn
   await run(1, { manual: selection });
   network([source], [{ ...selection, episodeTitle: '第2期上' }]);
   expect((await run()).comments).toBeUndefined();
-  expect(global.fetch.mock.calls.some(([url]) => url.includes('/comment?'))).toBe(false);
+  expect(
+    global.fetch.mock.calls.some(([url]) => url.includes('/comment?'))
+  ).toBe(false);
 });
 
 test('XML 上传只在当前集恢复，切线路后不共用', async () => {
@@ -161,11 +165,20 @@ test('XML 上传只在当前集恢复，切线路后不共用', async () => {
   saveDanmakuToCache.mockResolvedValue(undefined);
   expect((await run(1, { upload: old })).comments).toEqual(old);
   const [key] = saveDanmakuToCache.mock.calls[0];
-  getDanmakuFromCache.mockImplementation(async (k) => k === key ? {comments:old} : null);
+  getDanmakuFromCache.mockImplementation(async (k) =>
+    k === key ? { comments: old } : null
+  );
   expect((await run(1)).comments).toEqual(old);
   expect((await run(0)).comments).toEqual(comments);
-  const { resolveDanmaku } = require('@/lib/danmaku/playback');
-  expect((await resolveDanmaku({ ...video, activeLine:'other' },1,new AbortController().signal)).comments).toEqual(comments);
+  expect(
+    (
+      await resolveDanmaku(
+        { ...video, activeLine: 'other' },
+        1,
+        new AbortController().signal
+      )
+    ).comments
+  ).toEqual(comments);
 });
 
 test('命中相同位置但弹幕分集 ID 不同，不能把旧内容当作新选择返回', async () => {
@@ -177,6 +190,107 @@ test('命中相同位置但弹幕分集 ID 不同，不能把旧内容当作新�
     comments
   );
   expect(global.fetch).toHaveBeenCalledTimes(1);
+});
+
+test('评论已到达，不等待卡住的本地缓存写入；读缓存卡住也会转网络', async () => {
+  jest.useFakeTimers();
+  try {
+    network();
+    getDanmakuFromCache.mockImplementationOnce(
+      () => new Promise(() => undefined)
+    );
+    saveDanmakuToCache.mockImplementationOnce(
+      () => new Promise(() => undefined)
+    );
+    const done = jest.fn();
+    getDanmakuById(23, 'cache', 1).then(done);
+    jest.advanceTimersByTime(1500);
+    await new Promise((resolve) =>
+      jest.requireActual('timers').setImmediate(resolve)
+    );
+    expect(done).toHaveBeenCalledWith(comments);
+    expect(saveDanmakuToCache).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+    saveDanmakuToCache.mockReset();
+  }
+});
+
+test('XML 缓存读取超时不抹掉用户选择，不回退到其他源', async () => {
+  jest.useFakeTimers();
+  try {
+    network();
+    saveDanmakuToCache.mockResolvedValue(undefined);
+    await run(1, { upload: old });
+    getDanmakuFromCache.mockImplementationOnce(
+      () => new Promise(() => undefined)
+    );
+    const done = jest.fn();
+    run().catch(done);
+    jest.advanceTimersByTime(1500);
+    await new Promise((resolve) =>
+      jest.requireActual('timers').setImmediate(resolve)
+    );
+    expect(done).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'DanmakuTimeoutError' })
+    );
+    expect(global.fetch).not.toHaveBeenCalled();
+    getDanmakuFromCache.mockResolvedValue({ comments: old });
+    expect((await run()).comments).toEqual(old);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('请求超时后迟到的正文不会写入缓存', async () => {
+  jest.useFakeTimers();
+  try {
+    let finish;
+    const body = new Promise((resolve) => {
+      finish = resolve;
+    });
+    global.fetch.mockResolvedValue({ ok: true, json: () => body });
+    const done = jest.fn();
+    getDanmakuById(23, 'cache', 1, { bypassCache: true }).catch(done);
+    await Promise.resolve();
+    jest.advanceTimersByTime(30000);
+    await new Promise((resolve) =>
+      jest.requireActual('timers').setImmediate(resolve)
+    );
+    expect(done).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'DanmakuTimeoutError' })
+    );
+    finish({ comments });
+    await new Promise((resolve) =>
+      jest.requireActual('timers').setImmediate(resolve)
+    );
+    expect(saveDanmakuToCache).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('网络错误和真正空弹幕分开，失败不缓存', async () => {
+  network();
+  global.fetch.mockResolvedValueOnce({ ok: false, status: 500 });
+  await expect(run()).rejects.toThrow();
+  network();
+  global.fetch.mockImplementation(async (url) => ({
+    ok: !url.includes('/comment?'),
+    status: 500,
+    json: async () =>
+      url.includes('/search?')
+        ? { success: true, animes: [source] }
+        : { success: true, bangumi: { ...source, episodes } },
+  }));
+  await expect(run()).rejects.toThrow();
+  global.fetch.mockResolvedValue({
+    ok: true,
+    json: async () => ({ comments: [] }),
+  });
+  await expect(getDanmakuById(23, 'cache', 1)).resolves.toEqual([]);
+  expect(saveDanmakuToCache).not.toHaveBeenCalled();
 });
 
 test('请求在评论返回前已过期，即使网络仍然回包也不落缓存', async () => {

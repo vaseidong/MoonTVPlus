@@ -9,6 +9,7 @@ import {
   getDanmakuFromCache,
   saveDanmakuToCache,
 } from './cache';
+import { requestDanmaku, withDanmakuDeadline } from './request';
 import type {
   DanmakuComment,
   DanmakuCommentsResponse,
@@ -51,30 +52,30 @@ export {
   getDanmakuFromCache,
 };
 
-// 搜索动漫
-export async function searchAnime(
-  keyword: string,
-  signal?: AbortSignal
-): Promise<DanmakuSearchResponse> {
-  try {
-    const url = `/api/danmaku/search?keyword=${encodeURIComponent(keyword)}`;
-    const response = await fetch(url, { signal });
+// 网络/业务错误交给调用方提示并重试，不能降级成“本集没有弹幕”。
+function fetchDanmakuJson<T>(
+  url: string,
+  signal: AbortSignal | undefined,
+  ms: number
+) {
+  return requestDanmaku<T>(
+    url,
+    signal,
+    async (response) => {
+      const data = await response.json();
+      if (!data || data.success === false) throw new Error('弹幕请求失败');
+      return data;
+    },
+    ms
+  );
+}
 
-    if (!response.ok) {
-      throw new Error('弹幕服务器连接异常，请检查你的设置');
-    }
-
-    const data = (await response.json()) as DanmakuSearchResponse;
-    return data;
-  } catch (error) {
-    if (!signal?.aborted) console.error('搜索动漫失败:', error);
-    return {
-      errorCode: -1,
-      success: false,
-      errorMessage: error instanceof Error ? error.message : '搜索失败',
-      animes: [],
-    };
-  }
+export function searchAnime(keyword: string, signal?: AbortSignal) {
+  return fetchDanmakuJson<DanmakuSearchResponse>(
+    `/api/danmaku/search?keyword=${encodeURIComponent(keyword)}`,
+    signal,
+    18000
+  );
 }
 
 // 自动匹配（根据文件名）
@@ -112,32 +113,28 @@ export async function matchAnime(
 }
 
 // 获取剧集列表
-export async function getEpisodes(
-  animeId: number,
-  signal?: AbortSignal
-): Promise<DanmakuEpisodesResponse> {
+export function getEpisodes(animeId: number, signal?: AbortSignal) {
+  return fetchDanmakuJson<DanmakuEpisodesResponse>(
+    `/api/danmaku/episodes?animeId=${animeId}`,
+    signal,
+    15000
+  );
+}
+
+// IndexedDB 被其他标签页阻塞时，不让可选缓存挡住网络请求。
+export async function readPlaybackCache(
+  key: string,
+  index: number,
+  required = false
+) {
   try {
-    const url = `/api/danmaku/episodes?animeId=${animeId}`;
-    const response = await fetch(url, { signal });
-
-    if (!response.ok) {
-      throw new Error('弹幕服务器连接异常，请检查你的设置');
-    }
-
-    const data = (await response.json()) as DanmakuEpisodesResponse;
-    return data;
+    return await withDanmakuDeadline(new AbortController(), 1000, () =>
+      getDanmakuFromCache(key, index)
+    );
   } catch (error) {
-    if (!signal?.aborted) console.error('获取剧集列表失败:', error);
-    return {
-      errorCode: -1,
-      success: false,
-      errorMessage: error instanceof Error ? error.message : '获取失败',
-      bangumi: {
-        bangumiId: '',
-        animeTitle: '',
-        episodes: [],
-      },
-    };
+    // 用户上传的 XML 没有网络副本，读取超时不能当作缓存不存在。
+    if (required) throw error;
+    return null;
   }
 }
 
@@ -160,33 +157,46 @@ export async function getDanmakuById(
 ): Promise<DanmakuComment[]> {
   try {
     const signal = options?.signal;
-    if (signal?.aborted || !Number.isSafeInteger(episodeId) || episodeId <= 0) return [];
+    if (signal?.aborted || !Number.isSafeInteger(episodeId) || episodeId <= 0)
+      return [];
     if (title && episodeIndex !== undefined && !options?.bypassCache) {
-      const cached = await getDanmakuFromCache(title, episodeIndex);
+      const cached = await readPlaybackCache(title, episodeIndex);
       if (signal?.aborted) return [];
       const stored = cached?.metadata;
-      if (cached?.comments.length && stored?.episodeId === episodeId &&
-          stored.animeId === metadata?.animeId && stored.episodeTitle === metadata?.episodeTitle &&
-          stored.animeTitle === metadata?.animeTitle) return cached.comments;
+      if (
+        cached?.comments.length &&
+        stored?.episodeId === episodeId &&
+        stored.animeId === metadata?.animeId &&
+        stored.episodeTitle === metadata?.episodeTitle &&
+        stored.animeTitle === metadata?.animeTitle
+      )
+        return cached.comments;
     }
-    const response = await fetch(`/api/danmaku/comment?episodeId=${episodeId}`, { signal });
-    if (!response.ok) throw new Error('弹幕服务器连接异常，请检查你的设置');
-    const data = (await response.json()) as DanmakuCommentsResponse;
-    if (signal?.aborted || !Array.isArray(data.comments)) return [];
-    const comments = data.comments;
+    const { comments } = await fetchDanmakuJson<DanmakuCommentsResponse>(
+      `/api/danmaku/comment?episodeId=${episodeId}`,
+      signal,
+      27000
+    );
+    if (signal?.aborted) return [];
+    if (!Array.isArray(comments)) throw new Error('弹幕数据格式异常');
     if (comments.length && title && episodeIndex !== undefined) {
-      try {
-        await saveDanmakuToCache(title, episodeIndex, comments, {
-          ...metadata, episodeId, danmakuCount: comments.length,
-        }, signal);
-      } catch (error) {
-        if (!signal?.aborted) console.error('[弹幕缓存] 保存缓存失败:', error);
-      }
+      // 先交给播放器，缓存写入仍由本次请求的 signal 管理。
+      void saveDanmakuToCache(
+        title,
+        episodeIndex,
+        comments,
+        {
+          ...metadata,
+          episodeId,
+          danmakuCount: comments.length,
+        },
+        signal
+      ).catch(() => undefined);
     }
-    return signal?.aborted ? [] : comments;
+    return comments;
   } catch (error) {
-    if (!options?.signal?.aborted) console.error('获取弹幕失败:', error);
-    return [];
+    if (options?.signal?.aborted) return [];
+    throw error;
   }
 }
 
@@ -212,9 +222,7 @@ export async function getDanmakuByUrl(url: string): Promise<DanmakuComment[]> {
 import { convertDanmakuText } from './traditional-to-simplified';
 
 // 将 danmu_api 的弹幕格式转换为 artplayer-plugin-danmuku 格式
-export function convertDanmakuFormat(
-  comments: DanmakuComment[]
-): Array<{
+export function convertDanmakuFormat(comments: DanmakuComment[]): Array<{
   text: string;
   time: number;
   color: string;
@@ -373,9 +381,7 @@ export function saveDanmakuMemory(
 }
 
 // 读取弹幕选择记忆
-export function loadDanmakuMemory(
-  videoTitle: string
-): DanmakuMemory | null {
+export function loadDanmakuMemory(videoTitle: string): DanmakuMemory | null {
   if (typeof window === 'undefined') return null;
 
   try {

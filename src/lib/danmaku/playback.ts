@@ -1,5 +1,10 @@
-import { getDanmakuById, getEpisodes, searchAnime } from './api';
-import { getDanmakuFromCache, saveDanmakuToCache } from './cache';
+import {
+  getDanmakuById,
+  getEpisodes,
+  readPlaybackCache,
+  searchAnime,
+} from './api';
+import { saveDanmakuToCache } from './cache';
 import {
   getCachedDanmakuEpisodes,
   setCachedDanmakuEpisodes,
@@ -138,7 +143,7 @@ export async function resolveDanmaku(
     return signal.aborted ? {} : { comments: request.upload };
   }
   if (saved?.upload) {
-    const cached = await getDanmakuFromCache(uploadKey, index);
+    const cached = await readPlaybackCache(uploadKey, index, true);
     if (signal.aborted) return {};
     if (cached?.comments.length) return { comments: cached.comments };
     saveChoice(scope, null);
@@ -160,7 +165,7 @@ export async function resolveDanmaku(
   if (saved?.manual) {
     const manual = saved.manual;
     const key = JSON.stringify([scope, manual.animeId, manual.episodeId]);
-    const cached = await getDanmakuFromCache(key, index);
+    const cached = await readPlaybackCache(key, index);
     if (signal.aborted) return {};
     if (
       cached?.comments.length &&
