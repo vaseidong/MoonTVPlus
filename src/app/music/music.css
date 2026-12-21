@@ -15,35 +15,28 @@
  */
 
 :root {
-  --music-bg: #f4f7fb;
-  --music-bg-strong: rgba(255, 255, 255, 0.96);
-  --music-surface: rgba(255, 255, 255, 0.88);
-  --music-surface-soft: rgba(241, 245, 249, 0.92);
+  --music-bg: var(--app-bg);
+  --music-bg-strong: var(--app-surface);
+  --music-surface: var(--app-surface-raised);
+  --music-surface-soft: var(--app-surface-soft);
   --music-overlay: rgba(15, 23, 42, 0.45);
   --music-glass: rgba(15, 23, 42, 0.06);
   --music-glass-strong: rgba(15, 23, 42, 0.1);
-  --music-border: rgba(148, 163, 184, 0.28);
-  --music-text: #0f172a;
-  --music-text-soft: #475569;
-  --music-text-muted: #64748b;
+  --music-border: var(--app-border);
+  --music-text: var(--app-text);
+  --music-text-soft: #415268;
+  --music-text-muted: var(--app-muted);
 }
 
 .dark {
-  --music-bg: #09090b;
-  --music-bg-strong: rgba(9, 9, 11, 0.95);
-  --music-surface: rgba(24, 24, 27, 0.9);
-  --music-surface-soft: rgba(39, 39, 42, 0.88);
-  --music-overlay: rgba(0, 0, 0, 0.72);
+  --music-overlay: rgba(5, 14, 28, 0.72);
   --music-glass: rgba(255, 255, 255, 0.05);
   --music-glass-strong: rgba(255, 255, 255, 0.1);
-  --music-border: rgba(255, 255, 255, 0.1);
-  --music-text: #f8fafc;
-  --music-text-soft: #cbd5e1;
-  --music-text-muted: #94a3b8;
+  --music-text-soft: #c9d1df;
 }
 
 .music-theme {
-  background: linear-gradient(180deg, var(--music-bg) 0%, color-mix(in srgb, var(--music-bg) 82%, #22c55e 18%) 100%);
+  background: var(--app-bg);
   color: var(--music-text);
 }
 

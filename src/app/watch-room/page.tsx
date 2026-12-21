@@ -366,10 +366,10 @@ function WatchRoomPageContent() {
 
   return (
     <PageLayout activePath="/watch-room">
-      <div className="flex flex-col gap-4 py-4 px-5 lg:px-[3rem] 2xl:px-20">
+      <div className="app-section library-page flex flex-col gap-4">
         {/* 房员等待提示 */}
         {currentRoom && !isOwner && (
-          <div className="mb-4 bg-gradient-to-r from-blue-500 to-purple-600 rounded-xl p-6 shadow-lg">
+          <div className="mb-4 bg-[#23334a] rounded-xl p-6 shadow-lg">
             <div className="flex items-center justify-between gap-4 text-white">
               <div className="flex items-center gap-4 flex-1">
                 <div className="relative">
@@ -439,7 +439,7 @@ function WatchRoomPageContent() {
 
         {/* 页面标题 */}
         <div className="py-1">
-          <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-100 flex items-center gap-2">
+          <h1 className="library-title">
             <Users className="w-6 h-6 text-blue-500" />
             观影室
             {currentRoom && (
@@ -493,7 +493,7 @@ function WatchRoomPageContent() {
                 {currentRoom ? (
                   <div className="space-y-4">
                     {/* 房间信息卡片 */}
-                    <div className="bg-gradient-to-r from-blue-500 to-purple-600 rounded-xl p-6 text-white">
+                    <div className="bg-[#23334a] rounded-xl p-6 text-white">
                       <div className="flex items-start justify-between mb-4">
                         <div>
                           <h3 className="text-2xl font-bold mb-1">{currentRoom.name}</h3>
@@ -714,11 +714,11 @@ function WatchRoomPageContent() {
                 {currentRoom ? (
                   <div className="space-y-4">
                     {/* 房间信息卡片 */}
-                    <div className="bg-gradient-to-r from-green-500 to-teal-600 rounded-xl p-6 text-white">
+                    <div className="bg-[#23334a] rounded-xl p-6 text-white">
                       <div className="flex items-start justify-between mb-4">
                         <div>
                           <h3 className="text-2xl font-bold mb-1">{currentRoom.name}</h3>
-                          <p className="text-green-100 text-sm">{currentRoom.description || '暂无描述'}</p>
+                          <p className="text-slate-300 text-sm">{currentRoom.description || '暂无描述'}</p>
                         </div>
                         {isOwner && (
                           <span className="bg-yellow-400 text-yellow-900 px-3 py-1 rounded-full text-xs font-bold">
@@ -729,15 +729,15 @@ function WatchRoomPageContent() {
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
                         <div className="bg-white/10 backdrop-blur rounded-lg p-3">
-                          <p className="text-green-100 text-xs mb-1">房间号</p>
+                          <p className="text-slate-300 text-xs mb-1">房间号</p>
                           <p className="text-xl font-mono font-bold">{currentRoom.id}</p>
                         </div>
                         <div className="bg-white/10 backdrop-blur rounded-lg p-3">
-                          <p className="text-green-100 text-xs mb-1">成员数</p>
+                          <p className="text-slate-300 text-xs mb-1">成员数</p>
                           <p className="text-xl font-bold">{members.length} 人</p>
                         </div>
                         <div className="bg-white/10 backdrop-blur rounded-lg p-3">
-                          <p className="text-green-100 text-xs mb-1">房间类型</p>
+                          <p className="text-slate-300 text-xs mb-1">房间类型</p>
                           <p className="text-base font-bold">{currentRoom.roomType === 'screen' ? '屏幕共享' : '进度同步'}</p>
                         </div>
                       </div>

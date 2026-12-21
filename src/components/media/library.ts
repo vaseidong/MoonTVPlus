@@ -25,7 +25,7 @@ export const LIBRARY_SERIF = 'font-book';
 
 /** 赭石强调：实心按钮。 */
 export const LIBRARY_BUTTON =
-  'inline-flex items-center justify-center gap-2 rounded-md bg-library-ochre px-4 py-2.5 text-sm font-medium text-white transition-colors duration-200 hover:bg-library-ochre-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-library-ochre focus-visible:ring-offset-2 focus-visible:ring-offset-library-paper dark:bg-library-night-ochre dark:hover:bg-library-night-ochre/90 dark:focus-visible:ring-library-night-ochre dark:focus-visible:ring-offset-library-night';
+  'inline-flex items-center justify-center gap-2 rounded-md bg-library-ochre px-4 py-2.5 text-sm font-medium text-white transition-colors duration-200 hover:bg-library-ochre-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-library-ochre focus-visible:ring-offset-2 focus-visible:ring-offset-library-paper dark:bg-library-night-ochre dark:text-library-night dark:hover:bg-library-night-ochre/90 dark:focus-visible:ring-library-night-ochre dark:focus-visible:ring-offset-library-night';
 
 /** 赭石强调：描边按钮。 */
 export const LIBRARY_GHOST_BUTTON =
@@ -179,7 +179,7 @@ export const READER_ICON_BUTTON =
 
 /** 阅读器的圆形播放钮（TTS 主键）。尺寸由调用方给：h-10 w-10 / h-14 w-14。 */
 export const READER_PLAY_BUTTON =
-  'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full bg-library-ochre text-white transition-colors duration-200 hover:bg-library-ochre-hover disabled:opacity-50 dark:bg-library-night-ochre dark:hover:bg-library-night-ochre/90';
+  'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full bg-library-ochre text-white transition-colors duration-200 hover:bg-library-ochre-hover disabled:opacity-50 dark:bg-library-night-ochre dark:text-library-night dark:hover:bg-library-night-ochre/90';
 
 /** 压在图像上的读数胶囊（页码、进度提示）：深墨半透 + 纸白字。 */
 export const READER_HUD =

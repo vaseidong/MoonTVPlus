@@ -2541,7 +2541,7 @@ export default function MusicClient({ children: _children }: { children?: React.
             {/* Progress Bar */}
             <div className="absolute left-0 right-0 top-0 h-1 bg-white/10 rounded-t-xl overflow-hidden">
               <div
-                className="relative z-10 h-full bg-green-500 transition-all pointer-events-none"
+                className="relative z-10 h-full bg-accent transition-all pointer-events-none"
                 style={{ width: `${progress}%` }}
               />
               {showStreamBuffering && (
@@ -2598,7 +2598,7 @@ export default function MusicClient({ children: _children }: { children?: React.
                 </button>
                 <button
                   onClick={togglePlay}
-                  className="w-10 h-10 rounded-full bg-green-500 text-white flex items-center justify-center hover:bg-green-600 transition-colors"
+                  className="w-10 h-10 app-primary min-h-11 min-w-11 rounded-full flex items-center justify-center transition-colors"
                 >
                   {isPlaying ? (
                     <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
@@ -2822,7 +2822,7 @@ export default function MusicClient({ children: _children }: { children?: React.
                 </button>
                 <button
                   onClick={togglePlay}
-                  className="w-10 h-10 md:w-12 md:h-12 rounded-full bg-green-500 text-white flex items-center justify-center hover:bg-green-600 transition-colors"
+                  className="w-10 h-10 md:w-12 md:h-12 app-primary min-h-11 min-w-11 rounded-full flex items-center justify-center transition-colors"
                 >
                   {isPlaying ? (
                     <svg className="w-4 h-4 md:w-5 md:h-5" fill="currentColor" viewBox="0 0 24 24">
@@ -3032,7 +3032,7 @@ export default function MusicClient({ children: _children }: { children?: React.
                   <span>{formatTime(currentTime)}</span>
                   <div className="flex-1 h-1 bg-white/10 rounded-full overflow-hidden relative">
                     <div
-                      className="relative z-10 h-full bg-green-500 transition-all pointer-events-none"
+                      className="relative z-10 h-full bg-accent transition-all pointer-events-none"
                       style={{ width: `${progress}%` }}
                     />
                     {showStreamBuffering && (

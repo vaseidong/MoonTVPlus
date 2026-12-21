@@ -4,6 +4,7 @@ import { ChevronLeft } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
+import { MoonMark } from '@/components/LibraryBrand';
 import { cn } from '@/lib/cn';
 
 import {
@@ -79,13 +80,13 @@ export default function MediaShell({
               <Link
                 href='/'
                 className={cn(
-                  'flex h-10 shrink-0 items-center rounded-md px-3 text-sm font-semibold transition-colors duration-200',
-                  LIBRARY_SERIF,
-                  'text-library-ochre hover:bg-library-ochre-tint dark:text-library-night-ochre dark:hover:bg-library-night-ochre-tint',
+                  'library-brand max-w-[50%] rounded-lg px-1 hover:bg-accent/10',
                   LIBRARY_FOCUS
                 )}
+                title={siteName}
               >
-                {siteName}
+                <MoonMark />
+                <span className='truncate'>{siteName}</span>
               </Link>
             )}
             <div className='min-w-0'>
