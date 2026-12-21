@@ -20,6 +20,10 @@ import {
   resolveDanmaku,
   showScope,
 } from '@/lib/danmaku/playback';
+import {
+  DanmakuTimeoutError,
+  withDanmakuDeadline,
+} from '@/lib/danmaku/request';
 import type {
   DanmakuAnime,
   DanmakuComment,
@@ -107,6 +111,7 @@ type State = {
   selection: DanmakuSelection | null;
   catalog?: Catalog;
   loading: boolean;
+  error?: 'timeout' | 'failed';
   settled: boolean;
   count: number;
   original: number;
@@ -129,13 +134,18 @@ export function useEpisodeDanmaku({
   filter,
 }: Props) {
   const [state, setState] = useState<State>(empty);
-  const [owner, setOwner] = useState<Player | null>(null);
+  const [owner, setOwner] = useState<{ art: Player; instance: Plugin } | null>(
+    null
+  );
   const attached = useRef<Player | null>(null);
   const current = useRef<AbortController | null>(null);
   const next = useRef<AbortController | null>(null);
   const scope = video ? episodeScope(video, index) : '';
-  // 仅标题、线路、分集目录等改变才新建访问身份；A→B→A 也不能复用第一次的回调。
-  const titles = video?.episodes_titles;
+  // 等值目录刷新不应反复中断同一请求，但任一标题变化都可能影响双向唯一性。
+  const titles = useMemo(
+    () => JSON.stringify(video?.episodes_titles),
+    [video?.episodes_titles]
+  );
   const visit = useMemo(
     () => ({ scope, titles, index }),
     [scope, titles, index]
@@ -152,6 +162,7 @@ export function useEpisodeDanmaku({
 
   const cancel = useCallback(() => {
     current.current?.abort();
+    current.current = null;
     next.current?.abort();
     next.current = null;
   }, []);
@@ -167,7 +178,7 @@ export function useEpisodeDanmaku({
       cancel();
       attached.current = art;
       plugin.current = instance;
-      setOwner(art);
+      setOwner({ art, instance });
     },
     [cancel, player, plugin]
   );
@@ -199,9 +210,12 @@ export function useEpisodeDanmaku({
       const controller = new AbortController();
       current.current = controller;
       const { signal } = controller;
+      // 超时会 abort，但仍由当前请求负责收起加载提示；主动切集则移交给新请求。
+      const ownsRequest = () =>
+        current.current === controller && active.current === visit;
       const live = () =>
+        ownsRequest() &&
         !signal.aborted &&
-        active.current === visit &&
         player.current === art &&
         plugin.current === instance;
       try {
@@ -212,7 +226,9 @@ export function useEpisodeDanmaku({
           return;
         }
         setState({ ...empty, loading: true, catalog });
-        const result = await resolveDanmaku(item, index, signal, request);
+        const result = await withDanmakuDeadline(controller, 30000, () =>
+          resolveDanmaku(item, index, signal, request)
+        );
         if (!live()) return;
         const { selection, comments, choices } = result;
         const { rows, original } = prepare(comments || [], filter.current);
@@ -254,10 +270,20 @@ export function useEpisodeDanmaku({
             art.notice.show = '未能确认当前分集，请在弹幕面板手动选集';
           else if (!comments?.length) art.notice.show = '此分集暂无可用弹幕';
         }
-      } catch {
-        if (!live()) return;
-        setState({ ...empty, settled: true });
-        if (request && art.notice) art.notice.show = '弹幕加载失败';
+      } catch (error) {
+        if (!ownsRequest()) return;
+        setState({
+          ...empty,
+          settled: true,
+          error: error instanceof DanmakuTimeoutError ? 'timeout' : 'failed',
+        });
+      } finally {
+        // 插件在等待时失效且没有触发 destroy，也要结束这次加载。
+        if (
+          ownsRequest() &&
+          (player.current !== art || plugin.current !== instance)
+        )
+          setState({ ...empty, settled: true });
       }
     },
     [visit, index, cancel, filter, player, plugin, settings]
@@ -266,12 +292,15 @@ export function useEpisodeDanmaku({
   useCommitEffect(() => {
     active.current = visit;
     if (intent.current?.visit !== visit) intent.current = null;
-    if (owner && owner === attached.current && visit.scope)
-      void run(intent.current?.request);
+    const ready =
+      owner &&
+      owner.art === attached.current &&
+      owner.art === player.current &&
+      owner.instance === plugin.current;
+    if (ready && visit.scope) void run(intent.current?.request);
     else {
       const item = latestVideo.current;
-      if (owner && owner === player.current && plugin.current)
-        clear(owner, plugin.current);
+      if (ready) clear(owner.art, owner.instance);
       setState({
         ...empty,
         settled: !!item && autoDisabled(item),
@@ -292,28 +321,36 @@ export function useEpisodeDanmaku({
     },
     [visit, run]
   );
+  const retry = useCallback(() => {
+    if (active.current === visit) void run(intent.current?.request);
+  }, [visit, run]);
   const dismiss = useCallback(() => {
-    if (active.current === visit) setState((s) => ({ ...s, choices: [] }));
+    if (active.current === visit)
+      setState((s) => ({ ...s, choices: [], error: undefined }));
   }, [visit]);
-  // 播放器事件只注册一次，从当前已提交的访问身份读取下一集。
-  const preload = useCallback(() => {
-    const item = latestVideo.current;
-    if (
-      !item ||
-      !active.current ||
-      !attached.current ||
-      player.current !== attached.current ||
-      next.current ||
-      autoDisabled(item)
-    )
-      return;
-    const i = active.current.index + 1;
-    if (i >= item.episodes.length) return;
-    const controller = new AbortController();
-    next.current = controller;
-    void resolveDanmaku(item, i, controller.signal, { background: true }).catch(
-      () => undefined
-    );
-  }, [player]);
-  return { ...state, scope, select, dismiss, attach, detach, preload };
+  // 连播按选集分组跳过非正片，预加载也必须使用同一目标。
+  const preload = useCallback(
+    (target?: number) => {
+      const item = latestVideo.current;
+      if (
+        !item ||
+        !active.current ||
+        !attached.current ||
+        player.current !== attached.current ||
+        next.current ||
+        autoDisabled(item)
+      )
+        return;
+      const i = target ?? active.current.index + 1;
+      if (i < 0 || i >= item.episodes.length || i === active.current.index)
+        return;
+      const controller = new AbortController();
+      next.current = controller;
+      void resolveDanmaku(item, i, controller.signal, {
+        background: true,
+      }).catch(() => undefined);
+    },
+    [player]
+  );
+  return { ...state, scope, select, retry, dismiss, attach, detach, preload };
 }

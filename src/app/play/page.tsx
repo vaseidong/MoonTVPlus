@@ -1083,7 +1083,7 @@ function PlayPageClient() {
   const {
     scope: danmakuScope, selection: currentDanmakuSelection, catalog: danmakuCatalog,
     settled: danmakuAutoLoadSettled, loading: danmakuLoading, choices: danmakuMatches,
-    count: danmakuCount, original: danmakuOriginalCount, select: selectDanmaku,
+    error: danmakuError, retry: retryDanmaku, select: selectDanmaku,
     attach: attachDanmaku, detach: detachDanmaku, dismiss: dismissDanmakuSources,
     preload: preloadNextEpisodeDanmaku,
   } = useEpisodeDanmaku({
@@ -4795,6 +4795,7 @@ function PlayPageClient() {
         console.log('播放器资源已清理');
       } catch (err) {
         console.warn('清理播放器资源时出错:', err);
+        if (artPlayerRef.current) detachDanmaku(artPlayerRef.current);
         artPlayerRef.current = null;
         // 即使出错也要清空容器
         if (artRef.current) {
@@ -8528,15 +8529,18 @@ function PlayPageClient() {
           ],
         });
 
-        artPlayerRef.current.on('destroy', () => {
-          clearPlayerTimeouts();
-          if (artPlayerRef.current) detachDanmaku(artPlayerRef.current);
+        // 迟到的 ready/destroy 只能操作注册事件时的实例，不能读取替换后的 ref。
+        const playerInstance = artPlayerRef.current;
+        playerInstance.on('destroy', () => {
+          if (artPlayerRef.current === playerInstance) clearPlayerTimeouts();
+          detachDanmaku(playerInstance);
         });
 
-        artPlayerRef.current.on('flip', syncAnime4KCanvasFlip);
+        playerInstance.on('flip', syncAnime4KCanvasFlip);
 
         // 监听播放器事件
-        artPlayerRef.current.on('ready', async () => {
+        playerInstance.on('ready', async () => {
+          if (artPlayerRef.current !== playerInstance) return;
           setError(null);
 
           // 换集重建前处于网页全屏则恢复，避免用户换集时被踢出全屏
@@ -8792,9 +8796,8 @@ function PlayPageClient() {
             }
           }
 
-          // 保存弹幕插件引用
-          if (artPlayerRef.current?.plugins?.artplayerPluginDanmuku) {
-            danmakuPluginRef.current = artPlayerRef.current.plugins.artplayerPluginDanmuku;
+          if (playerInstance.plugins?.artplayerPluginDanmuku) {
+            attachDanmaku(playerInstance);
 
             // 监听弹幕配置变化事件
             artPlayerRef.current.on('artplayerPluginDanmuku:config', () => {
@@ -8818,10 +8821,6 @@ function PlayPageClient() {
                 console.log('弹幕设置已更新并保存:', newSettings);
               }
             });
-
-            // 交给弹幕 Hook：按当前播放身份重新匹配本集，旧播放器的请求会被中止。
-            attachDanmaku(artPlayerRef.current);
-
 
             if (artPlayerRef.current) {
               // 监听弹幕显示/隐藏事件，保存开关状态到 localStorage
@@ -9964,7 +9963,7 @@ function PlayPageClient() {
 
             // 检查是否已经到达90%播放进度；Hook 内部对同一集只预加载一次
             if (duration > 0 && progress >= 0.9) {
-              preloadNextEpisodeDanmaku();
+              preloadNextEpisodeDanmaku(adjacentEpisode(1));
             }
           }
         });
@@ -10681,37 +10680,19 @@ function PlayPageClient() {
                   </div>
                 )}
 
-                {/* 弹幕加载蒙层 */}
-                {danmakuLoading && (
-                  <div className='absolute top-0 right-0 m-4 bg-black/80 backdrop-blur-sm rounded-lg px-4 py-2 z-[600] flex items-center gap-2 border border-green-500/30'>
-                    {danmakuCount > 0 ? (
+                {/* 重试只重新加载本集弹幕，不切换视频或重置播放进度。 */}
+                {(danmakuLoading || danmakuError) && (
+                  <div role='status' className='absolute top-0 right-0 m-3 bg-black/80 backdrop-blur-sm rounded-lg px-3 py-1.5 z-[600] flex items-center gap-2 text-sm text-white pointer-events-none'>
+                    {danmakuLoading ? (
                       <>
-                        <svg
-                          className='w-4 h-4 text-green-500'
-                          fill='none'
-                          stroke='currentColor'
-                          viewBox='0 0 24 24'
-                        >
-                          <path
-                            strokeLinecap='round'
-                            strokeLinejoin='round'
-                            strokeWidth={2}
-                            d='M5 13l4 4L19 7'
-                          />
-                        </svg>
-                        <span className='text-sm font-medium text-green-400'>
-                          {danmakuOriginalCount > 0
-                            ? `已加载 ${danmakuCount} 条弹幕（原始 ${danmakuOriginalCount} 条）`
-                            : `已加载 ${danmakuCount} 条弹幕`
-                          }
-                        </span>
+                        <div className='w-4 h-4 border-2 border-green-500 border-t-transparent rounded-full animate-spin' />
+                        <span>加载弹幕中...</span>
                       </>
                     ) : (
                       <>
-                        <div className='w-4 h-4 border-2 border-green-500 border-t-transparent rounded-full animate-spin'></div>
-                        <span className='text-sm font-medium text-green-400'>
-                          加载弹幕中...
-                        </span>
+                        <span>{danmakuError === 'timeout' ? '弹幕加载超时' : '弹幕加载失败'}</span>
+                        <button type='button' className='pointer-events-auto py-1 text-green-400' onClick={retryDanmaku}>重试弹幕</button>
+                        <button type='button' className='pointer-events-auto px-1 py-1' aria-label='关闭弹幕提示' onClick={dismissDanmakuSources}>✕</button>
                       </>
                     )}
                   </div>

@@ -1,4 +1,6 @@
+/* eslint-env jest */
 import { act, renderHook, waitFor } from '@testing-library/react';
+
 import { useEpisodeDanmaku } from '@/hooks/useEpisodeDanmaku';
 import { resolveDanmaku } from '@/lib/danmaku/playback';
 
@@ -148,6 +150,120 @@ test('销毁立即撤销；重建重新加载，旧 ready 和旧 destroy 不影�
   expect(pending[2].i).toBe(1);
   unmount();
   expect(pending[2].signal.aborted).toBe(true);
+});
+
+test('手选源超时结束加载，重试仍用该源，旧回包不能改弹幕或缓存身份', async () => {
+  jest.useFakeTimers();
+  try {
+    const { result, plugin } = setup();
+    const choice = { source: { animeId: 2, animeTitle: '星河' } };
+    act(() => {
+      result.current.select(choice);
+    });
+    expect(result.current.loading).toBe(true);
+    await act(async () => {
+      jest.advanceTimersByTime(30000);
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.settled).toBe(true);
+    expect(result.current.error).toBe('timeout');
+    expect(pending[1].signal.aborted).toBe(true);
+    act(() => {
+      result.current.retry();
+    });
+    expect(pending[2].request).toEqual(choice);
+    expect(result.current.loading).toBe(true);
+    await finish(2, resultFor(2));
+    await finish(1, resultFor(1));
+    expect(result.current.selection.episodeId).toBe(2);
+    expect(result.current.error).toBeFalsy();
+    expect(plugin.config.mock.calls.at(-1)[0].danmuku[0].text).toBe('弹幕2');
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('手动切集后不触发旧超时或旧重试；慢回包在截止前仍可显示', async () => {
+  jest.useFakeTimers();
+  try {
+    const { result, args, rerender, unmount } = setup();
+    const oldRetry = result.current.retry;
+    act(() => {
+      jest.advanceTimersByTime(22000);
+    });
+    rerender({ ...args, index: 1 });
+    act(() => {
+      oldRetry();
+      jest.advanceTimersByTime(10000);
+    });
+    expect(pending).toHaveLength(2);
+    expect(result.current.loading).toBe(true);
+    await finish(1, resultFor(2));
+    expect(result.current.selection.episodeId).toBe(2);
+    expect(result.current.loading).toBe(false);
+    rerender(args);
+    unmount();
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('网络失败后可重试，切集不再显示错误；预加载遵守实际下一集', async () => {
+  const { result, rerender, args } = setup();
+  await finish(0, Promise.reject(new Error('network')));
+  expect(result.current.error).toBe('failed');
+  expect(result.current.loading).toBe(false);
+  act(() => {
+    result.current.retry();
+  });
+  await finish(1, resultFor(1));
+  expect(result.current.error).toBeFalsy();
+  act(() => {
+    result.current.preload(-1);
+  });
+  expect(pending).toHaveLength(2);
+  rerender({
+    ...args,
+    video: {
+      ...video,
+      episodes: ['a', 'b', 'c'],
+      episodes_titles: ['第1期', '沉浸版第1期', '第2期'],
+    },
+  });
+  await finish(2, resultFor(1));
+  act(() => {
+    result.current.preload(2);
+  });
+  expect(pending[3].i).toBe(2);
+  expect(pending[3].request.background).toBe(true);
+});
+
+test('重渲染等值目录不反复开始加载；插件意外丢失也能退出加载', async () => {
+  const { result, args, rerender } = setup();
+  rerender({
+    ...args,
+    video: { ...video, episodes_titles: [...video.episodes_titles] },
+  });
+  expect(pending).toHaveLength(1);
+  args.plugin.current = null;
+  await finish(0, resultFor(1));
+  expect(result.current.loading).toBe(false);
+  expect(result.current.selection).toBeNull();
+});
+
+test('重新挂载同一播放器的新插件不会永久保留 loading', async () => {
+  const { result, owner } = setup();
+  owner.plugins = player().plugins;
+  act(() => {
+    result.current.attach(owner);
+  });
+  expect(pending).toHaveLength(2);
+  await finish(1, resultFor(2));
+  await finish(0, resultFor(1));
+  expect(result.current.loading).toBe(false);
+  expect(result.current.selection.episodeId).toBe(2);
 });
 
 test('禁用自动加载不会弹窗或预加载，手选仍可用并遵守过滤、上限与显示开关', async () => {
