@@ -1786,7 +1786,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
             )}
 
           {(displayedSources.length > 0 || sourceSearchLoading || backgroundSourcesLoading || sourceSearchError) && (
-              <div className='min-h-0 min-w-0 w-full flex-1 overflow-x-hidden overflow-y-auto space-y-2 pb-20'>
+              <div className='min-h-0 min-w-0 w-full flex-1 overflow-x-hidden overflow-y-auto space-y-2 pb-2 [@media(max-width:767px)]:scrollbar-hide [@media(pointer:coarse)]:scrollbar-hide'>
                 {[...displayedSources]
                   .sort((a, b) => {
                     const aIsCurrent =
