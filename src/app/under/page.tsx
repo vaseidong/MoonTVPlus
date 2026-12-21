@@ -4,15 +4,11 @@ import { Suspense } from 'react';
 
 import { SPECIAL_SOURCE_COOKIE } from '@/lib/special-source.client';
 
-import { SearchPageClient } from '@/components/SearchPageClient';
+import UnderLibrary from './UnderLibrary';
 
 export const dynamic = 'force-dynamic';
 
-/**
- * /under 特殊源专属入口。
- * 复用搜索页，仅把 searchBase 换成 /under；源的双向隔离由
- * getAvailableApiSites(user, specialOnly) 在服务端完成。
- */
+/** 特殊源单页；数据权限在 /api/under 再校验。 @author yangxingdong */
 export default function UnderPage() {
   // 本机开关（在 /sp 切换）没开时，这个入口等于不存在
   if (cookies().get(SPECIAL_SOURCE_COOKIE)?.value !== '1') {
@@ -21,7 +17,7 @@ export default function UnderPage() {
 
   return (
     <Suspense>
-      <SearchPageClient searchBase='/under' />
+      <UnderLibrary />
     </Suspense>
   );
 }

@@ -1,0 +1,547 @@
+/* @author yangxingdong */
+html.um-active,
+html.um-active body {
+  touch-action: pan-x pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+html.um-active :is(input, textarea, [contenteditable='true']) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+.um {
+  --gold: var(--app-accent-strong);
+  --ink: var(--app-bg);
+  --panel: var(--app-surface);
+  --muted: var(--app-muted);
+  --gap: 16px;
+  --cols: 6;
+  color-scheme: inherit;
+  background: var(--ink);
+  color: var(--app-text);
+  padding: 0 var(--gutter);
+  min-height: 100dvh;
+  font-size: 14px;
+  isolation: isolate;
+}
+.um button,
+.um h2,
+.um-actions,
+.um-suggest label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  gap: 7px;
+}
+.um button {
+  min-height: 44px;
+  transition: color 0.16s, background 0.16s;
+  cursor: pointer;
+}
+.um button:disabled {
+  cursor: default;
+  color: #98a5b7;
+}
+.um button:hover:not(:disabled),
+.um button:focus-visible,
+.um .um-on,
+.um-id,
+.um-bar button[type='submit'] {
+  color: var(--gold);
+}
+.um button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.um-bar,
+.um-heading,
+.um-bar form,
+.um-meta,
+.um-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.um-bar {
+  background: var(--ink);
+  position: sticky;
+  top: var(--safe-top, 0px);
+  z-index: 10;
+  padding-block: 14px;
+  justify-content: center;
+}
+.um-bar form {
+  position: relative;
+  flex: 1;
+  max-width: 680px;
+  border-radius: 12px;
+  color: var(--muted);
+  border: 1px solid var(--app-border);
+  background: var(--panel);
+  padding: 0 12px;
+}
+.um-bar form:focus-within {
+  border-color: var(--gold);
+}
+.um-bar form > input[type='text'],
+.um-panel input[type='text'] {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  color: var(--app-text);
+  border: 0;
+  background: none;
+  padding: 0;
+  height: 44px;
+  box-shadow: none;
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+}
+.um input::placeholder {
+  color: var(--app-muted);
+}
+.um-bar button {
+  min-width: 44px;
+}
+.um-bar form > svg,
+.um-suggest svg,
+.um-item input {
+  flex-shrink: 0;
+}
+.um-suggest {
+  position: absolute;
+  inset: calc(100% + 6px) 0 auto;
+  background: var(--panel);
+  padding: 12px 16px;
+  border-radius: 12px;
+  box-shadow: var(--panel-shadow);
+  max-height: 56dvh;
+  overflow: auto;
+}
+.um-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.um-suggestion > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.um-suggestion > button.um-delete-search {
+  flex: 0 0 44px;
+  color: var(--muted);
+}
+.um-suggestion > button:first-child,
+.um-item button {
+  width: 100%;
+  justify-content: start;
+  text-align: left;
+  color: var(--app-text);
+}
+.um-suggest span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.55;
+}
+.um-suggest label {
+  height: 44px;
+  cursor: pointer;
+}
+.um input[type='checkbox'] {
+  color: var(--gold);
+  border-radius: 4px;
+  width: 18px;
+  height: 18px;
+}
+.um section {
+  margin: 4px 0 28px;
+  min-width: 0;
+}
+.um .um-explore > section {
+  margin-bottom: 0;
+}
+.um-heading {
+  justify-content: space-between;
+  min-height: 46px;
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+.um h2 {
+  color: var(--app-text);
+  font-size: 19px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.um-heading .um-actions {
+  gap: 18px;
+}
+.um-grid,
+.um-row {
+  display: grid;
+  gap: 14px var(--gap);
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+}
+.um-row {
+  display: flex;
+  overflow-x: auto;
+  padding-block: 3px;
+  scrollbar-width: none;
+}
+.um-row::-webkit-scrollbar {
+  display: none;
+}
+.um-row[data-dragging],
+.um-row[data-dragging] * {
+  cursor: grabbing;
+}
+.um-row[data-dragging] {
+  scroll-snap-type: none;
+}
+.um-row .um-card {
+  flex: 0 0 calc((100% + var(--gap)) / var(--cols) - var(--gap));
+  scroll-snap-align: start;
+}
+.um-card {
+  position: relative;
+  min-width: 0;
+  align-self: start;
+}
+.um .um-cover,
+.um-placeholder {
+  width: 100%;
+  aspect-ratio: 16/9;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel);
+  border-radius: 11px;
+  overflow: hidden;
+  color: var(--muted);
+}
+.um :is(.um-card, .um-item),
+.um :is(.um-card, .um-item) * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.um-cover img {
+  pointer-events: none;
+  -webkit-user-drag: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.18s;
+}
+.um-cover:hover img {
+  transform: scale(1.035);
+}
+.um-cover small,
+.um .um-sources,
+.um .um-star {
+  position: absolute;
+  --gold: #e5bb78;
+  color: white;
+  font-size: 12px;
+  line-height: 1;
+  background: #090f19cc;
+  border-radius: 8px;
+}
+.um-cover small {
+  bottom: 7px;
+  right: 7px;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding-inline: 6px;
+}
+.um-cover i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  background: var(--gold);
+}
+.um .um-star,
+.um .um-sources {
+  top: 0;
+  min-height: 44px;
+  border: 6px solid transparent;
+  background-clip: padding-box;
+  border-radius: 15px;
+}
+.um .um-star {
+  right: 0;
+  width: 44px;
+}
+.um .um-star.um-on {
+  color: var(--gold);
+}
+.um .um-sources {
+  left: 0;
+  padding-inline: 8px;
+}
+.um .um-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  text-align: left;
+  margin-top: 8px;
+  font-size: 14px;
+  min-height: 0;
+}
+.um-meta {
+  gap: 0;
+  color: var(--muted);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.um-meta button {
+  min-width: 34px;
+  min-height: 36px;
+}
+.um-meta time,
+.um-meta span {
+  line-height: 1.5;
+}
+.um-end,
+.um-meta time {
+  margin-left: auto;
+}
+.um .um-more {
+  margin: 16px auto;
+  display: flex;
+  color: var(--gold);
+}
+.um-note {
+  padding: 14px 0;
+  color: var(--muted);
+}
+.um-note button {
+  color: var(--gold);
+}
+.um dialog {
+  background: var(--ink);
+  color: var(--app-text);
+  border: 0;
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(480px, 100%);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 0;
+  margin: 0;
+  overscroll-behavior: contain;
+}
+html.um-active:has(.um-manage-dialog[open]) {
+  overflow: hidden;
+}
+.um .um-manage-dialog {
+  overflow: hidden;
+}
+.um-manage-dialog .um-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.um-manage-dialog .um-panel > :not(.um-managed) {
+  flex: none;
+}
+.um-manage-dialog .um-heading > [aria-label='关闭'] {
+  width: 44px;
+}
+.um-manage-dialog .um-managed {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  margin: 0 -4px;
+  padding: 4px;
+}
+.um dialog::backdrop {
+  background: #020916b8;
+}
+.um-panel {
+  min-height: 100%;
+  padding: calc(16px + var(--safe-top, 0px)) 22px
+    calc(28px + env(safe-area-inset-bottom));
+}
+.um-panel input[type='text'] {
+  width: 100%;
+  background: var(--panel);
+  padding: 0 12px;
+  border-radius: 10px;
+}
+.um-panel input[type='text']:focus {
+  outline: 1px solid var(--gold);
+}
+.um-panel > button {
+  width: 100%;
+  justify-content: start;
+}
+.um-managed {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 12px;
+}
+.um-managed .um-item {
+  display: block;
+  position: relative;
+  min-width: 0;
+  border: 0;
+}
+.um-managed .um-item button {
+  display: block;
+  padding: 0;
+}
+.um-managed label {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+  background: #090f19cc;
+  border: 6px solid transparent;
+  background-clip: padding-box;
+  border-radius: 15px;
+}
+.um-managed .um-item:has(:checked) .um-cover {
+  outline: 2px solid var(--gold);
+}
+.um-message {
+  position: fixed;
+  bottom: 16%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 20px;
+  border: 1px solid var(--app-border);
+  box-shadow: var(--panel-shadow);
+  background: var(--panel);
+  border-radius: 12px;
+  z-index: 80;
+}
+@media (max-width: 1439px) {
+  .um {
+    --cols: 5;
+  }
+}
+@media (max-width: 1199px) {
+  .um {
+    --cols: 4;
+  }
+}
+@media (max-width: 980px) {
+  .um {
+    --cols: 3;
+  }
+}
+@media (max-width: 767px), (max-height: 480px) and (pointer: coarse) {
+  .um .um-manage-dialog {
+    inset: 0;
+    margin: auto;
+    width: min(90vw, 420px);
+    height: 78dvh;
+    border-radius: 16px;
+  }
+  .um-manage-dialog .um-panel {
+    padding: 8px 14px 14px;
+  }
+  .um-manage-dialog .um-heading {
+    margin-bottom: 2px;
+  }
+  .um-manage-dialog .um-managed {
+    gap: 12px 10px;
+  }
+}
+@media (max-width: 767px) {
+  .um {
+    --gap: 12px;
+  }
+  .um-bar {
+    top: calc(56px + var(--safe-top, 0px));
+    padding-block: 10px 4px;
+  }
+  .um-bar form {
+    max-width: none;
+    gap: 4px;
+    padding-inline: 10px;
+  }
+  .um-bar form > button {
+    min-width: 36px;
+  }
+  .um-heading .um-actions {
+    gap: 10px;
+  }
+  .um-heading {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .um h2 {
+    font-size: 17px;
+  }
+  .um section {
+    margin-bottom: 20px;
+  }
+  .um-meta button {
+    min-height: 42px;
+  }
+  .um-grid:not(.um-results),
+  .um-row {
+    display: flex;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    padding-block: 4px;
+    scrollbar-width: none;
+  }
+  .um-grid:not(.um-results)::-webkit-scrollbar {
+    display: none;
+  }
+  .um-grid:not(.um-results) > *,
+  .um-row .um-card {
+    flex: 0 0 clamp(166px, 45vw, 225px);
+    scroll-snap-align: start;
+  }
+  .um-meta .um-id {
+    max-width: calc(100% - 36px);
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+  .um-heading button {
+    gap: 4px;
+  }
+}
+@media (max-width: 600px) {
+  .um {
+    --cols: 2;
+  }
+  .um-meta time {
+    margin-left: 0;
+  }
+  .um-meta .um-id {
+    font-size: 12px;
+  }
+  .um-meta {
+    gap: 1px;
+  }
+}
+@media (max-width: 380px) {
+  .um-heading .um-actions svg {
+    display: none;
+  }
+  .um {
+    padding-inline: 12px;
+  }
+}

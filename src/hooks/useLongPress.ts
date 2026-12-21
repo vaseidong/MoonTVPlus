@@ -1,4 +1,5 @@
-import { useCallback, useRef } from 'react';
+// @author yangxingdong
+import { useCallback, useEffect, useRef } from 'react';
 
 interface UseLongPressOptions {
   onLongPress: () => void;
@@ -30,6 +31,8 @@ export const useLongPress = ({
       pressTimer.current = null;
     }
   }, []);
+
+  useEffect(() => clearTimer, [clearTimer]);
 
   const handleStart = useCallback(
     (clientX: number, clientY: number, isButton = false) => {
@@ -133,11 +136,11 @@ export const useLongPress = ({
         return;
       }
 
-      e.preventDefault();
+      if (onClick || isLongPress.current) e.preventDefault();
       e.stopPropagation();
       handleEnd();
     },
-    [handleEnd]
+    [handleEnd, onClick]
   );
 
 
