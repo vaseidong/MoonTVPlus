@@ -14,7 +14,7 @@ test('未能匹配时允许取消或在新目录中手动选择，返回真实�
   fireEvent.click(screen.getByTitle(titles[53]));
   expect(finish).toHaveBeenLastCalledWith(53);
 });
-import { varietyRows } from '@/lib/variety';
+import { stepEpisode, varietyRows } from '@/lib/variety';
 
 jest.mock('next/navigation', () => ({useRouter: () => ({})}));
 jest.mock('@/components/DanmakuPanel', () => () => null);
@@ -52,6 +52,28 @@ test('综艺用片源真名，筛选不受 50 条分页、倒序或屏蔽影响�
   fireEvent.click(screen.getByTitle(titles[54]));expect(onChange).toHaveBeenCalledWith(54);
   fireEvent.click(screen.getByRole('button',{pressed:false,name:/^其他/}));
   expect(screen.queryByTitle(titles[54])).toBeNull();
+});
+
+test('正片列表和连播跳过沉浸版；其他分组保留原名和片源下标', () => {
+  const labels = [
+    '第20261112期上', '沉浸版第5期上', '第20261113期沉浸版下',
+    '20261113沉浸版上', '第20261113期沉浸下', '第20261112期下',
+  ];
+  const items = varietyRows({episodes:labels, episodes_titles:labels});
+  const onChange = jest.fn();
+  function Test() {
+    const [group, setGroup] = React.useState('正片');
+    return <EpisodeSelector value={1} totalEpisodes={labels.length} episodes_titles={labels}
+      variety={items} varietyGroup={group} onVarietyGroup={setGroup} onChange={onChange} />;
+  }
+  render(<Test />);
+  expect(screen.getAllByTitle(/期|沉浸/).map(el => el.title)).toEqual([labels[0], labels[5]]);
+  expect(stepEpisode(items, 0, 1, '正片')).toBe(5);
+  expect(stepEpisode(items, 5, -1, '正片')).toBe(0);
+  fireEvent.click(screen.getByRole('button', {pressed:false, name:/^其他/}));
+  expect(screen.getAllByTitle(/沉浸/).map(el => el.title)).toEqual(labels.slice(1, 5));
+  fireEvent.click(screen.getByTitle(labels[3]));
+  expect(onChange).toHaveBeenCalledWith(3);
 });
 
 test('剧集仍可用 TMDB 或弹幕列表名与原分页', () => {

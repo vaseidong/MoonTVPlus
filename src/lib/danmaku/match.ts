@@ -1,6 +1,6 @@
 import { chineseNumberToInt, parseSeasonFromTitle } from '../season-parser';
 import type { SearchResult } from '../types';
-import { isVariety, varietyEpisode } from '../variety';
+import { immersiveEdition, isVariety, varietyEpisode } from '../variety';
 import { cleanEpisodeDisplayName } from './format';
 import type { DanmakuAnime, DanmakuBangumi, DanmakuEpisode } from './types';
 
@@ -99,6 +99,7 @@ function varietyKey(raw: string) {
   if (
     invalidOrdinal(head) ||
     editionToken.test(extra) ||
+    immersiveEdition.test(extra) ||
     /第[\d一二三四五六七八九十]+期/.test(extra)
   )
     return null;
