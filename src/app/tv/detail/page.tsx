@@ -628,7 +628,7 @@ function TVDetailClient() {
 
   return (
     <TVLayout showNav={false} fullBleed>
-      <div className='relative min-h-screen bg-[#050505] pb-20'>
+      <div className='library-immersive relative min-h-screen pb-20'>
         <header className='absolute left-6 top-6 z-20 md:left-12 md:top-8 lg:left-[5.5vw]'>
           <button
             type='button'

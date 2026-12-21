@@ -54,7 +54,7 @@ export default function TVLayout({
   }, [pathname, showNav]);
 
   return (
-    <main className='min-h-screen overflow-x-hidden bg-[#141415] text-[#ededed]'>
+    <main className='library-immersive min-h-screen overflow-x-hidden'>
       {showNav && (
         <header className='fixed inset-x-0 top-0 z-40 border-b border-white/[0.08] bg-[#0f0f10] px-4 py-3 sm:px-6'>
           <nav
@@ -77,7 +77,7 @@ export default function TVLayout({
                     data-tv-home-nav={item.href === '/tv' ? 'true' : undefined}
                     className={`tv-focusable relative flex h-12 shrink-0 cursor-pointer items-center gap-2 rounded-lg px-4 text-lg font-medium outline-none xl:text-xl ${
                       active
-                        ? 'bg-[#232325] text-[#ededed] after:absolute after:inset-x-4 after:bottom-1 after:h-0.5 after:rounded-sm after:bg-rose-500'
+                        ? 'bg-[#273548] text-brass-300 after:absolute after:inset-x-4 after:bottom-1 after:h-0.5 after:rounded-sm after:bg-brass-400'
                         : 'text-[#a1a1a6] hover:bg-[#232325] hover:text-[#ededed]'
                     }`}
                   >

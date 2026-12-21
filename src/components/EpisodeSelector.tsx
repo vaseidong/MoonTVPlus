@@ -182,13 +182,13 @@ const EpisodeButton: React.FC<EpisodeButtonProps> = ({
           : undefined
       }
       {...(canShowOriginalName ? longPressProps : {})}
-      className={`relative h-10 min-w-10 px-3 py-2 flex items-center justify-center text-sm font-medium rounded-md transition-all duration-200 whitespace-nowrap font-mono border ${
+      className={`relative h-11 min-w-11 px-3 py-2 inline-flex leading-none items-center justify-center text-sm font-medium rounded-md transition-all duration-200 whitespace-nowrap font-mono border ${
         canShowOriginalName ? 'select-none' : ''
       }
         ${isActive
-          ? 'bg-green-500 text-white border-green-400 shadow-lg shadow-green-500/25 dark:bg-green-600 cursor-default'
+          ? 'bg-accent text-on-accent border-accent cursor-default'
           : isWatched
-            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 hover:scale-105 dark:bg-emerald-900/20 dark:text-emerald-300 dark:border-emerald-700/60 dark:hover:bg-emerald-900/30'
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 hover:border-accent dark:bg-emerald-900/20 dark:text-emerald-300 dark:border-emerald-700/60 dark:hover:bg-emerald-900/30'
             : inactiveEpisodeClass
         }`.trim()}
       style={
@@ -242,7 +242,7 @@ const EpisodeListItem: React.FC<EpisodeListItemProps> = ({
       title={name}
       className={`flex items-center gap-3 w-full px-3 py-2.5 rounded-lg border text-left transition-all duration-200 ${
         isActive
-          ? 'bg-green-500 text-white border-green-400 shadow-lg shadow-green-500/25 dark:bg-green-600 cursor-default'
+          ? 'bg-accent text-on-accent border-accent cursor-default'
           : isWatched
             ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-900/20 dark:text-emerald-300 dark:border-emerald-700/60 dark:hover:bg-emerald-900/30'
             : inactiveRowClass
@@ -251,9 +251,9 @@ const EpisodeListItem: React.FC<EpisodeListItemProps> = ({
       <span
         className={`flex-shrink-0 h-7 min-w-[1.75rem] px-1.5 flex items-center justify-center rounded-md text-xs font-mono font-semibold ${
           isActive
-            ? 'bg-white/20 text-white'
+            ? 'bg-black/10 text-on-accent dark:bg-white/20'
             : isWatched
-              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+              ? 'bg-accent/10 text-ink'
               : 'bg-black/5 dark:bg-white/10'
         }`}
       >
@@ -372,16 +372,16 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
     : 'text-gray-500 dark:text-gray-400';
   const inactiveTabClass = useLightTextOnBackdrop
     ? 'text-white/85 hover:text-white bg-white/10 dark:bg-white/5 hover:bg-white/15 dark:hover:bg-white/10'
-    : 'text-gray-700 hover:text-green-600 bg-black/5 dark:bg-white/5 dark:text-gray-300 dark:hover:text-green-400 hover:bg-black/3 dark:hover:bg-white/3';
+    : 'text-muted bg-canvas hover:text-accent';
   const inactiveActionTextClass = useLightTextOnBackdrop
     ? 'text-white/85 hover:text-white'
-    : 'text-gray-700 hover:text-green-600 dark:text-gray-300 dark:hover:text-green-400';
+    : 'text-ink hover:text-accent';
   const iconButtonClass = useLightTextOnBackdrop
     ? 'text-white/85 hover:text-white hover:bg-white/15'
-    : 'text-gray-700 hover:text-green-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:text-green-400 dark:hover:bg-white/20';
+    : 'text-ink hover:text-accent hover:bg-accent/10';
   const inactiveEpisodeClass = useLightTextOnBackdrop
-    ? 'bg-white/15 text-white border-white/10 hover:bg-white/25 hover:scale-105'
-    : 'bg-gray-200 text-gray-700 border-transparent hover:bg-gray-300 hover:scale-105 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600';
+    ? 'bg-white/15 text-white border-white/10 hover:bg-white/25 hover:border-accent'
+    : 'bg-gray-200 text-gray-700 border-transparent hover:bg-gray-300 hover:border-accent dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600';
   const inactiveEpisodeRowClass = useLightTextOnBackdrop
     ? 'bg-white/10 text-white border-white/10 hover:bg-white/20'
     : 'bg-gray-100 text-gray-700 border-transparent hover:bg-gray-200 dark:bg-gray-800/60 dark:text-gray-200 dark:border-white/5 dark:hover:bg-gray-700/70';
@@ -1496,16 +1496,16 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
   }, [showEpisodeMenu]);
 
   return (
-    <div className='md:ml-2 px-4 py-0 h-full rounded-xl bg-black/10 dark:bg-white/5 flex flex-col border border-white/0 dark:border-white/30 overflow-hidden'>
+    <div className='app-panel px-4 h-full flex flex-col overflow-hidden'>
       {/* 主要的 Tab 切换 - 无缝融入设计 */}
-      <div className='flex mb-1 -mx-6 flex-shrink-0'>
+      <div className='flex mb-1 -mx-4 flex-shrink-0 border-b border-line'>
         {/* 选集选项卡 */}
         <div
           onClick={() => !isRoomMember && setActiveTab('episodes')}
           className={`flex-1 py-3 px-6 text-center transition-all duration-200 font-medium relative
             ${isRoomMember ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}
             ${activeTab === 'episodes'
-              ? 'text-green-600 dark:text-green-400'
+              ? 'text-accent'
               : inactiveTabClass
             }
           `.trim()}
@@ -1520,7 +1520,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
           className={`flex-1 py-3 px-6 text-center transition-all duration-200 font-medium relative
             ${isRoomMember ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}
             ${activeTab === 'sources'
-              ? 'text-green-600 dark:text-green-400'
+              ? 'text-accent'
               : inactiveTabClass
             }
           `.trim()}
@@ -1534,7 +1534,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
           onClick={() => setActiveTab('danmaku')}
           className={`flex-1 py-3 px-6 text-center cursor-pointer transition-all duration-200 font-medium
             ${activeTab === 'danmaku'
-              ? 'text-green-600 dark:text-green-400'
+              ? 'text-accent'
               : inactiveTabClass
             }
           `.trim()}
@@ -1592,14 +1592,14 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
                       onClick={() => handleCategoryClick(idx)}
                       className={`w-20 relative py-2 text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 text-center 
                         ${isActive
-                          ? 'text-green-500 dark:text-green-400'
+                          ? 'text-accent'
                           : inactiveActionTextClass
                         }
                       `.trim()}
                     >
                       {label}
                       {isActive && (
-                        <div className='absolute bottom-0 left-0 right-0 h-0.5 bg-green-500 dark:bg-green-400' />
+                        <div className='absolute bottom-0 left-0 right-0 h-0.5 bg-accent' />
                       )}
                     </button>
                   );
@@ -1918,7 +1918,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
                                   const textColorClasses = isUltraHigh
                                     ? 'text-purple-600 dark:text-purple-400'
                                     : isHigh
-                                      ? 'text-green-600 dark:text-green-400'
+                                      ? 'text-accent'
                                       : 'text-yellow-600 dark:text-yellow-400';
 
                                   return (
@@ -2078,7 +2078,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
                                 }
                                 className={`flex items-center gap-1 self-start px-1.5 py-0.5 rounded text-[11px] transition-colors ${
                                   linePanelOpen
-                                    ? 'text-green-600 dark:text-green-400 bg-green-500/10'
+                                    ? 'text-accent bg-green-500/10'
                                     : `${
                                         useLightTextOnBackdrop
                                           ? 'text-white/80'
@@ -2185,7 +2185,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
                                         </span>
                                         {lineSpeed ? (
                                           <span className='flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 tabular-nums'>
-                                            <span className='whitespace-nowrap text-green-600 dark:text-green-400'>
+                                            <span className='whitespace-nowrap text-accent'>
                                               {lineSpeed}
                                             </span>
                                             <span className='whitespace-nowrap text-orange-600 dark:text-orange-400'>
@@ -2236,7 +2236,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
                                   if (!videoInfo.hasError) {
                                     return (
                                       <div className='flex min-w-0 flex-wrap items-end gap-x-3 gap-y-1 text-xs'>
-                                        <div className='whitespace-nowrap text-green-600 dark:text-green-400 font-medium text-xs'>
+                                        <div className='whitespace-nowrap text-accent font-medium text-xs'>
                                           {videoInfo.loadSpeed}
                                         </div>
                                         <div className='whitespace-nowrap text-orange-600 dark:text-orange-400 font-medium text-xs'>

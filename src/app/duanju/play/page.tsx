@@ -1636,7 +1636,7 @@ function DuanjuPlayClient() {
 
   if (error) {
     return (
-      <div className='fixed inset-0 flex flex-col items-center justify-center gap-4 bg-black px-8 text-center text-gray-300'>
+      <div className='library-immersive fixed inset-0 flex flex-col items-center justify-center gap-4 px-8 text-center'>
         <p>{error}</p>
         <button
           onClick={goBack}
