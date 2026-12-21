@@ -128,6 +128,7 @@ import AIChatPanel from '@/components/AIChatPanel';
 import AIComments from '@/components/AIComments';
 import CorrectDialog from '@/components/CorrectDialog';
 import DanmakuFilterSettings from '@/components/DanmakuFilterSettings';
+import DanmakuStatus from '@/components/DanmakuStatus';
 import DetailPanel from '@/components/DetailPanel';
 import DoubanComments from '@/components/DoubanComments';
 import DownloadEpisodeSelector from '@/components/DownloadEpisodeSelector';
@@ -699,6 +700,7 @@ function PlayPageClient() {
   const [episodeFilterConfig, setEpisodeFilterConfig] = useState<EpisodeFilterConfig | null>(null);
   const episodeFilterConfigRef = useRef<EpisodeFilterConfig | null>(null);
   const artPlayerRef = useRef<any>(null);
+  const [danmakuStatusTarget, setDanmakuStatusTarget] = useState<HTMLElement | null>(null);
   const danmakuPluginRef = useRef<any>(null);
   const danmakuSettingsRef = useRef(danmakuSettings);
 
@@ -8531,7 +8533,10 @@ function PlayPageClient() {
 
         // 迟到的 ready/destroy 只能操作注册事件时的实例，不能读取替换后的 ref。
         const playerInstance = artPlayerRef.current;
+        const playerRoot = playerInstance.template.$player;
+        setDanmakuStatusTarget(playerRoot);
         playerInstance.on('destroy', () => {
+          setDanmakuStatusTarget((target) => target === playerRoot ? null : target);
           if (artPlayerRef.current === playerInstance) clearPlayerTimeouts();
           detachDanmaku(playerInstance);
         });
@@ -10681,22 +10686,13 @@ function PlayPageClient() {
                 )}
 
                 {/* 重试只重新加载本集弹幕，不切换视频或重置播放进度。 */}
-                {(danmakuLoading || danmakuError) && (
-                  <div role='status' className='absolute top-0 right-0 m-3 bg-black/80 backdrop-blur-sm rounded-lg px-3 py-1.5 z-[600] flex items-center gap-2 text-sm text-white pointer-events-none'>
-                    {danmakuLoading ? (
-                      <>
-                        <div className='w-4 h-4 border-2 border-green-500 border-t-transparent rounded-full animate-spin' />
-                        <span>加载弹幕中...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>{danmakuError === 'timeout' ? '弹幕加载超时' : '弹幕加载失败'}</span>
-                        <button type='button' className='pointer-events-auto py-1 text-green-400' onClick={retryDanmaku}>重试弹幕</button>
-                        <button type='button' className='pointer-events-auto px-1 py-1' aria-label='关闭弹幕提示' onClick={dismissDanmakuSources}>✕</button>
-                      </>
-                    )}
-                  </div>
-                )}
+                <DanmakuStatus
+                  target={danmakuStatusTarget}
+                  loading={danmakuLoading}
+                  error={danmakuError}
+                  retry={retryDanmaku}
+                  dismiss={dismissDanmakuSources}
+                />
 
               </div>
 
