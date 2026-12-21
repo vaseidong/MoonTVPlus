@@ -1385,7 +1385,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
     useDrawer ? (
       <div className='fixed inset-0 z-[10000] flex items-center justify-end pointer-events-none'>
         <div
-          className={`relative ${drawerWidth} h-full bg-white dark:bg-gray-900 shadow-2xl overflow-hidden flex flex-col pointer-events-auto`}
+          className={`relative ${drawerWidth} h-full bg-panel text-ink shadow-2xl overflow-hidden flex flex-col pointer-events-auto`}
         >
           {galleryHeader}
           {galleryBody}
@@ -1397,7 +1397,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
           className='absolute inset-0 bg-black/60'
           onClick={() => setShowGallery(false)}
         />
-        <div className='relative w-full max-w-6xl max-h-[90vh] bg-white dark:bg-gray-900 rounded-2xl shadow-2xl overflow-hidden flex flex-col'>
+        <div className='relative w-full max-w-6xl max-h-[90vh] bg-panel text-ink rounded-2xl shadow-2xl overflow-hidden flex flex-col'>
           {galleryHeader}
           {galleryBody}
         </div>
@@ -1476,7 +1476,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
     useDrawer ? (
       <div className='fixed inset-0 z-[10000] flex items-center justify-end pointer-events-none'>
         <div
-          className={`relative ${drawerWidth} h-full bg-white dark:bg-gray-900 shadow-2xl overflow-hidden flex flex-col pointer-events-auto`}
+          className={`relative ${drawerWidth} h-full bg-panel text-ink shadow-2xl overflow-hidden flex flex-col pointer-events-auto`}
         >
           {episodeStillsHeader}
           {episodeStillsBody}
@@ -1488,7 +1488,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
           className='absolute inset-0 bg-black/60'
           onClick={() => setShowEpisodeStills(false)}
         />
-        <div className='relative w-full max-w-4xl max-h-[90vh] bg-white dark:bg-gray-900 rounded-2xl shadow-2xl overflow-hidden flex flex-col'>
+        <div className='relative w-full max-w-4xl max-h-[90vh] bg-panel text-ink rounded-2xl shadow-2xl overflow-hidden flex flex-col'>
           {episodeStillsHeader}
           {episodeStillsBody}
         </div>
@@ -1582,7 +1582,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
     useDrawer ? (
       <div className='fixed inset-0 z-[10000] flex items-center justify-end pointer-events-none'>
         <div
-          className={`relative ${drawerWidth} h-full bg-white dark:bg-gray-900 shadow-2xl overflow-hidden flex flex-col pointer-events-auto`}
+          className={`relative ${drawerWidth} h-full bg-panel text-ink shadow-2xl overflow-hidden flex flex-col pointer-events-auto`}
         >
           {tmdbCorrectionHeader}
           {tmdbCorrectionBody}
@@ -1594,7 +1594,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
           className='absolute inset-0 bg-black/60'
           onClick={() => setShowTmdbCorrection(false)}
         />
-        <div className='relative w-full max-w-lg max-h-[90vh] bg-white dark:bg-gray-900 rounded-2xl shadow-2xl overflow-hidden flex flex-col'>
+        <div className='relative w-full max-w-lg max-h-[90vh] bg-panel text-ink rounded-2xl shadow-2xl overflow-hidden flex flex-col'>
           {tmdbCorrectionHeader}
           {tmdbCorrectionBody}
         </div>
@@ -1608,12 +1608,12 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
     <div className='fixed inset-0 z-[9999] flex items-center justify-end pointer-events-none'>
       {/* 详情面板 - 抽屉模式 */}
       <div
-        className={`relative ${drawerWidth} h-full bg-white dark:bg-gray-900 shadow-2xl overflow-hidden flex flex-col transition-transform duration-300 ease-out pointer-events-auto ${
+        className={`relative ${drawerWidth} h-full bg-panel text-ink shadow-2xl overflow-hidden flex flex-col transition-transform duration-300 ease-out pointer-events-auto ${
           isAnimating ? 'translate-x-0' : 'translate-x-full'
         }`}
       >
         {/* 头部 */}
-        <div className='flex items-center justify-between p-4 border-b border-gray-100 dark:border-gray-800 sticky top-0 bg-white dark:bg-gray-900 z-10'>
+        <div className='flex items-center justify-between p-4 border-b border-gray-100 dark:border-gray-800 sticky top-0 bg-panel text-ink z-10'>
           <h2 className='text-xl font-semibold text-gray-900 dark:text-gray-100'>
             详情
           </h2>
@@ -1691,7 +1691,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
                       <button
                         onClick={handleToggleSource}
                         disabled={loading}
-                        className='px-3 py-1.5 text-sm rounded-lg bg-green-500 hover:bg-green-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
+                        className='px-3 py-1.5 text-sm rounded-lg app-primary min-h-11 transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
                       >
                         切换到 TMDB
                       </button>
@@ -2156,7 +2156,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
                       <button
                         onClick={handleToggleSource}
                         disabled={loading}
-                        className='px-3 py-1.5 text-sm rounded-lg bg-green-500 hover:bg-green-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
+                        className='px-3 py-1.5 text-sm rounded-lg app-primary min-h-11 transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
                       >
                         切换到 TMDB
                       </button>
@@ -2214,7 +2214,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
 
       {/* 详情面板 - 居中模式 */}
       <div
-        className='relative w-full max-w-2xl max-h-[90vh] bg-white dark:bg-gray-900 rounded-2xl shadow-2xl overflow-hidden transition-all duration-200 ease-out'
+        className='relative w-full max-w-2xl max-h-[90vh] bg-panel text-ink rounded-2xl shadow-2xl overflow-hidden transition-all duration-200 ease-out'
         style={{
           willChange: 'transform, opacity',
           backfaceVisibility: 'hidden',
@@ -2225,7 +2225,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
         }}
       >
         {/* 头部 */}
-        <div className='flex items-center justify-between p-4 border-b border-gray-100 dark:border-gray-800 sticky top-0 bg-white dark:bg-gray-900 z-10'>
+        <div className='flex items-center justify-between p-4 border-b border-gray-100 dark:border-gray-800 sticky top-0 bg-panel text-ink z-10'>
           <h2 className='text-xl font-semibold text-gray-900 dark:text-gray-100'>
             详情
           </h2>
@@ -2301,7 +2301,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
                     <button
                       onClick={handleToggleSource}
                       disabled={loading}
-                      className='px-3 py-1.5 text-sm rounded-lg bg-green-500 hover:bg-green-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
+                      className='px-3 py-1.5 text-sm rounded-lg app-primary min-h-11 transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
                     >
                       切换到 TMDB
                     </button>
@@ -2763,7 +2763,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
                     <button
                       onClick={handleToggleSource}
                       disabled={loading}
-                      className='px-3 py-1.5 text-sm rounded-lg bg-green-500 hover:bg-green-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
+                      className='px-3 py-1.5 text-sm rounded-lg app-primary min-h-11 transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
                     >
                       切换到 TMDB
                     </button>

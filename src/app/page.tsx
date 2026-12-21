@@ -10,6 +10,7 @@ import {
   Link as LinkIcon,
   ListVideo,
   Music,
+  Star,
 } from 'lucide-react';
 import Link from 'next/link';
 import { Suspense, useEffect, useState } from 'react';
@@ -26,6 +27,7 @@ import { base58Encode, processImageUrl } from '@/lib/utils';
 import AIChatPanel from '@/components/AIChatPanel';
 import BannerCarousel from '@/components/BannerCarousel';
 import ContinueWatching from '@/components/ContinueWatching';
+import { FavoritesPanel } from '@/components/FavoritesPanel';
 import FireworksCanvas from '@/components/FireworksCanvas';
 import HttpWarningDialog from '@/components/HttpWarningDialog';
 import PageLayout from '@/components/PageLayout';
@@ -43,7 +45,7 @@ interface HomeModule {
 }
 
 function HomeClient() {
-  // 移除了 activeTab 状态，收藏夹功能已移到 UserMenu
+  const [favoritesOpen, setFavoritesOpen] = useState(false);
   const [hotMovies, setHotMovies] = useState<DoubanItem[]>([]);
   const [hotTvShows, setHotTvShows] = useState<DoubanItem[]>([]);
   const [hotVarietyShows, setHotVarietyShows] = useState<DoubanItem[]>([]);
@@ -569,9 +571,9 @@ function HomeClient() {
     switch (moduleId) {
       case 'hotMovies':
         return (
-          <section key='hotMovies' className='mb-8'>
-            <div className='mb-4 flex items-center justify-between'>
-              <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
+          <section key='hotMovies' className='library-shelf'>
+            <div className='library-shelf-heading'>
+              <h2 className='library-heading'>
                 热门电影
               </h2>
               <Link
@@ -587,7 +589,7 @@ function HomeClient() {
                 ? Array.from({ length: 8 }).map((_, index) => (
                     <div
                       key={index}
-                      className='min-w-[96px] w-24 sm:min-w-[180px] sm:w-44'
+                      className='library-poster-slot'
                     >
                       <div className='aspect-[2/3] bg-gray-200 dark:bg-gray-700 rounded-lg animate-pulse mb-2' />
                       <div className='h-4 bg-gray-200 dark:bg-gray-700 rounded animate-pulse w-3/4' />
@@ -596,7 +598,7 @@ function HomeClient() {
                 : hotMovies.map((movie) => (
                     <div
                       key={movie.id}
-                      className='min-w-[96px] w-24 sm:min-w-[180px] sm:w-44'
+                      className='library-poster-slot'
                     >
                       <VideoCard
                         id={movie.id}
@@ -617,9 +619,9 @@ function HomeClient() {
       case 'hotDuanju':
         if (hotDuanju.length === 0) return null;
         return (
-          <section key='hotDuanju' className='mb-8'>
-            <div className='mb-4 flex items-center justify-between'>
-              <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
+          <section key='hotDuanju' className='library-shelf'>
+            <div className='library-shelf-heading'>
+              <h2 className='library-heading'>
                 热播短剧
               </h2>
               <Link
@@ -635,7 +637,7 @@ function HomeClient() {
                 ? Array.from({ length: 8 }).map((_, index) => (
                     <div
                       key={index}
-                      className='min-w-[96px] w-24 sm:min-w-[180px] sm:w-44'
+                      className='library-poster-slot'
                     >
                       <div className='aspect-[2/3] bg-gray-200 dark:bg-gray-700 rounded-lg animate-pulse mb-2' />
                       <div className='h-4 bg-gray-200 dark:bg-gray-700 rounded animate-pulse w-3/4' />
@@ -644,7 +646,7 @@ function HomeClient() {
                 : hotDuanju.map((duanju) => (
                     <div
                       key={duanju.id + duanju.source}
-                      className='min-w-[96px] w-24 sm:min-w-[180px] sm:w-44'
+                      className='library-poster-slot'
                     >
                       <VideoCard
                         id={duanju.id}
@@ -672,9 +674,9 @@ function HomeClient() {
 
       case 'bangumiCalendar':
         return (
-          <section key='bangumiCalendar' className='mb-8'>
-            <div className='mb-4 flex items-center justify-between'>
-              <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
+          <section key='bangumiCalendar' className='library-shelf'>
+            <div className='library-shelf-heading'>
+              <h2 className='library-heading'>
                 新番放送
               </h2>
               <Link
@@ -690,7 +692,7 @@ function HomeClient() {
                 ? Array.from({ length: 8 }).map((_, index) => (
                     <div
                       key={index}
-                      className='min-w-[96px] w-24 sm:min-w-[180px] sm:w-44'
+                      className='library-poster-slot'
                     >
                       <div className='relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-gray-200 animate-pulse dark:bg-gray-800'>
                         <div className='absolute inset-0 bg-gray-300 dark:bg-gray-700'></div>
@@ -718,7 +720,7 @@ function HomeClient() {
                     return todayAnimes.map((anime, index) => (
                       <div
                         key={`${anime.id}-${index}`}
-                        className='min-w-[96px] w-24 sm:min-w-[180px] sm:w-44'
+                        className='library-poster-slot'
                       >
                         <VideoCard
                           from='douban'
@@ -745,9 +747,9 @@ function HomeClient() {
 
       case 'hotTvShows':
         return (
-          <section key='hotTvShows' className='mb-8'>
-            <div className='mb-4 flex items-center justify-between'>
-              <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
+          <section key='hotTvShows' className='library-shelf'>
+            <div className='library-shelf-heading'>
+              <h2 className='library-heading'>
                 热门剧集
               </h2>
               <Link
@@ -763,7 +765,7 @@ function HomeClient() {
                 ? Array.from({ length: 8 }).map((_, index) => (
                     <div
                       key={index}
-                      className='min-w-[96px] w-24 sm:min-w-[180px] sm:w-44'
+                      className='library-poster-slot'
                     >
                       <div className='aspect-[2/3] bg-gray-200 dark:bg-gray-700 rounded-lg animate-pulse mb-2' />
                       <div className='h-4 bg-gray-200 dark:bg-gray-700 rounded animate-pulse w-3/4' />
@@ -772,7 +774,7 @@ function HomeClient() {
                 : hotTvShows.map((tvShow) => (
                     <div
                       key={tvShow.id}
-                      className='min-w-[96px] w-24 sm:min-w-[180px] sm:w-44'
+                      className='library-poster-slot'
                     >
                       <VideoCard
                         id={tvShow.id}
@@ -792,9 +794,9 @@ function HomeClient() {
 
       case 'hotVarietyShows':
         return (
-          <section key='hotVarietyShows' className='mb-8'>
-            <div className='mb-4 flex items-center justify-between'>
-              <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
+          <section key='hotVarietyShows' className='library-shelf'>
+            <div className='library-shelf-heading'>
+              <h2 className='library-heading'>
                 热门综艺
               </h2>
               <Link
@@ -810,7 +812,7 @@ function HomeClient() {
                 ? Array.from({ length: 8 }).map((_, index) => (
                     <div
                       key={index}
-                      className='min-w-[96px] w-24 sm:min-w-[180px] sm:w-44'
+                      className='library-poster-slot'
                     >
                       <div className='aspect-[2/3] bg-gray-200 dark:bg-gray-700 rounded-lg animate-pulse mb-2' />
                       <div className='h-4 bg-gray-200 dark:bg-gray-700 rounded animate-pulse w-3/4' />
@@ -819,7 +821,7 @@ function HomeClient() {
                 : hotVarietyShows.map((varietyShow) => (
                     <div
                       key={varietyShow.id}
-                      className='min-w-[96px] w-24 sm:min-w-[180px] sm:w-44'
+                      className='library-poster-slot'
                     >
                       <VideoCard
                         id={varietyShow.id}
@@ -842,9 +844,9 @@ function HomeClient() {
       case 'upcomingContent':
         if (upcomingContent.length === 0) return null;
         return (
-          <section key='upcomingContent' className='mb-8'>
-            <div className='mb-4 flex items-center justify-between'>
-              <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
+          <section key='upcomingContent' className='library-shelf'>
+            <div className='library-shelf-heading'>
+              <h2 className='library-heading'>
                 即将上映
               </h2>
             </div>
@@ -852,7 +854,7 @@ function HomeClient() {
               {upcomingContent.map((item) => (
                 <div
                   key={`${item.media_type}-${item.id}`}
-                  className='min-w-[96px] w-24 sm:min-w-[180px] sm:w-44'
+                  className='library-poster-slot'
                 >
                   <VideoCard
                     title={item.title}
@@ -883,99 +885,27 @@ function HomeClient() {
   return (
     <PageLayout>
       <FireworksCanvas />
-      {/* TMDB 热门轮播图 */}
-      {homeBannerEnabled && (
-        <div className='w-full mb-4'>
-          <BannerCarousel delayLoad={true} />
+      <div className='app-section library-home'>
+        <div className='library-discovery'>
+          <h1 className='library-title'>发现</h1>
+          <div className='library-shortcuts scrollbar-hide'>
+            <button onClick={() => setFavoritesOpen(true)}><Star size={17} />我的收藏</button>
+            {musicEnabled && <Link href='/music' prefetch={false}><Music size={17} />音乐</Link>}
+            {mangaEnabled && <Link href='/manga' prefetch={false}><BookOpen size={17} />漫画</Link>}
+            {booksEnabled && <Link href='/books' prefetch={false}><BookMarked size={17} />电子书</Link>}
+            <button onClick={handleDirectPlay}><LinkIcon size={17} />直链播放</button>
+            {sourceSearchEnabled && <Link href='/source-search'><ListVideo size={17} />源站寻片</Link>}
+            {aiEnabled && <button onClick={() => setShowAIChat(true)}><Bot size={17} />AI 问片</button>}
+          </div>
         </div>
-      )}
-
-      <div className='px-2 sm:px-10 pb-4 sm:pb-8 overflow-visible'>
-        <div className='max-w-[95%] mx-auto'>
-          {/* 首页内容 */}
-          <>
-            {/* 源站寻片和AI问片入口 */}
-            <div
-              className={`flex items-center justify-end gap-2 mb-4 ${
-                homeBannerEnabled ? '' : 'mt-[30px]'
-              }`}
-            >
-              <button
-                onClick={handleDirectPlay}
-                className='p-1.5 rounded-lg text-blue-500 hover:text-blue-600 transition-colors'
-                title='直链播放'
-              >
-                <LinkIcon size={18} />
-              </button>
-
-              {musicEnabled && (
-                <Link href='/music' prefetch={false}>
-                  <button
-                    className='p-1.5 rounded-lg text-green-500 hover:text-green-600 transition-colors'
-                    title='音乐视听'
-                  >
-                    <Music size={18} />
-                  </button>
-                </Link>
-              )}
-
-              {mangaEnabled && (
-                <Link href='/manga' prefetch={false}>
-                  <button
-                    className='p-1.5 rounded-lg text-emerald-500 hover:text-emerald-600 transition-colors'
-                    title='漫画展馆'
-                  >
-                    <BookOpen size={18} />
-                  </button>
-                </Link>
-              )}
-
-              {booksEnabled && (
-                <Link href='/books' prefetch={false}>
-                  <button
-                    className='p-1.5 rounded-lg text-amber-500 hover:text-amber-600 transition-colors'
-                    title='电子书馆'
-                  >
-                    <BookMarked size={18} />
-                  </button>
-                </Link>
-              )}
-
-              {/* 源站寻片入口 */}
-              {sourceSearchEnabled && (
-                <Link href='/source-search'>
-                  <button
-                    className='p-2 rounded-lg text-blue-500 hover:text-blue-600 transition-colors'
-                    title='源站寻片'
-                  >
-                    <ListVideo size={20} />
-                  </button>
-                </Link>
-              )}
-
-              {/* AI问片入口 */}
-              {aiEnabled && (
-                <button
-                  onClick={() => setShowAIChat(true)}
-                  className='p-2 rounded-lg text-purple-500 hover:text-purple-600 transition-colors'
-                  title='AI问片'
-                >
-                  <Bot size={20} />
-                </button>
-              )}
-            </div>
-
-            {/* 继续观看 */}
-            {homeContinueWatchingEnabled && <ContinueWatching />}
-
-            {/* 根据配置动态渲染首页模块 */}
-            {homeModules
-              .filter((module) => module.enabled)
-              .sort((a, b) => a.order - b.order)
-              .map((module) => renderModule(module.id))}
-          </>
-        </div>
+        {homeBannerEnabled && <BannerCarousel delayLoad={true} />}
+        {homeContinueWatchingEnabled && <ContinueWatching />}
+        {homeModules
+          .filter((module) => module.enabled)
+          .sort((first, second) => first.order - second.order)
+          .map((module) => renderModule(module.id))}
       </div>
+      {favoritesOpen && <FavoritesPanel isOpen onClose={() => setFavoritesOpen(false)} />}
 
       {/* HTTP 环境警告弹窗 */}
       {showHttpWarning && (
@@ -994,7 +924,7 @@ function HomeClient() {
       {/* 公告弹窗 */}
       {showAnnouncement && (
         <div className='fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4'>
-          <div className='bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-md w-full p-6'>
+          <div className='library-dialog max-w-md w-full p-6'>
             <h3 className='text-lg font-semibold text-gray-900 dark:text-gray-100 mb-3'>
               公告
             </h3>
@@ -1003,7 +933,7 @@ function HomeClient() {
             </div>
             <button
               onClick={() => handleCloseAnnouncement(announcement || '')}
-              className='w-full px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors'
+              className='app-primary w-full px-4 py-2 rounded-lg transition-colors'
             >
               知道了
             </button>
@@ -1017,7 +947,7 @@ function HomeClient() {
           onClick={() => setShowDirectPlayDialog(false)}
         >
           <div
-            className='bg-white dark:bg-gray-900 rounded-lg shadow-xl w-full max-w-lg'
+            className='library-dialog w-full max-w-lg'
             onClick={(event) => event.stopPropagation()}
           >
             <div className='flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700'>

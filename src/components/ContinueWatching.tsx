@@ -107,9 +107,9 @@ export default function ContinueWatching({ className }: ContinueWatchingProps) {
 
   return (
     <>
-      <section className={`mb-8 ${className || ''}`}>
-        <div className='mb-4 flex items-center justify-between'>
-          <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
+      <section className={`library-shelf ${className || ''}`}>
+        <div className='library-shelf-heading'>
+          <h2 className='library-heading'>
             继续观看
           </h2>
           {!loading && playRecords.length > 0 && (
@@ -121,7 +121,7 @@ export default function ContinueWatching({ className }: ContinueWatchingProps) {
                 清空
               </button>
               <button
-                className='inline-flex h-8 w-8 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200'
+                className='inline-flex h-11 w-11 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200'
                 onClick={() => setShowPlayRecordsPanel(true)}
                 aria-label='查看全部播放记录'
               >
@@ -135,7 +135,7 @@ export default function ContinueWatching({ className }: ContinueWatchingProps) {
             {Array.from({ length: 8 }).map((_, index) => (
               <div
                 key={index}
-                className='min-w-[180px] w-48 sm:min-w-[200px] sm:w-52'
+                className='library-history-slot'
               >
                 <div className='relative aspect-[3/2] w-full overflow-hidden rounded-lg bg-gray-200 animate-pulse dark:bg-gray-800'>
                   <div className='absolute inset-0 bg-gray-300 dark:bg-gray-700' />
@@ -153,7 +153,7 @@ export default function ContinueWatching({ className }: ContinueWatchingProps) {
                 return (
                   <div
                     key={record.key}
-                    className='min-w-[180px] w-48 sm:min-w-[200px] sm:w-52'
+                    className='library-history-slot'
                     style={{ position: 'relative' }}
                   >
                     <VideoCard

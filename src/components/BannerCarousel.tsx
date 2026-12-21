@@ -3,11 +3,12 @@
 import {
   ChevronLeft,
   ChevronRight,
+  Pause,
   Play,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import Image from 'next/image';
+import { MoonMark } from './LibraryBrand';
 import { useRouter } from 'next/navigation';
 import {
   useCallback,
@@ -34,9 +35,9 @@ interface BannerCarouselProps {
 type HomeBannerHeightScale = '1' | '1.5' | '2';
 
 const bannerHeightClassMap: Record<HomeBannerHeightScale, string> = {
-  '1': 'h-[200px] sm:h-[300px] md:h-[400px] lg:h-[500px]',
-  '1.5': 'h-[300px] sm:h-[450px] md:h-[600px] lg:h-[750px]',
-  '2': 'h-[400px] sm:h-[600px] md:h-[800px] lg:h-[1000px]',
+  '1': 'h-[220px] sm:h-[280px] xl:h-[340px]',
+  '1.5': 'h-[330px] sm:h-[420px] xl:h-[510px]',
+  '2': 'h-[440px] sm:h-[560px] xl:h-[680px]',
 };
 
 const getSavedBannerHeightScale = (): HomeBannerHeightScale => {
@@ -63,6 +64,15 @@ export default function BannerCarousel({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [shouldLoad, setShouldLoad] = useState(!delayLoad); // 是否应该开始加载数据
+  const [manualPause, setManualPause] = useState(false);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const syncMotion = () => setManualPause(motion.matches);
+    syncMotion();
+    motion.addEventListener?.('change', syncMotion);
+    return () => motion.removeEventListener?.('change', syncMotion);
+  }, []);
   const [isPaused, setIsPaused] = useState(false);
   const [skipNextAutoPlay, setSkipNextAutoPlay] = useState(false); // 跳过下一次自动播放
   const [isYouTubeAccessible, setIsYouTubeAccessible] = useState(false); // YouTube连通性（默认false，检查后再决定）
@@ -397,7 +407,7 @@ export default function BannerCarousel({
 
   // 自动播放
   useEffect(() => {
-    if (!items.length || isPaused) return;
+    if (!items.length || isPaused || manualPause || focused) return;
 
     const timer = setInterval(() => {
       // 如果设置了跳过标志，跳过这一次自动播放
@@ -410,7 +420,7 @@ export default function BannerCarousel({
     }, autoPlayInterval);
 
     return () => clearInterval(timer);
-  }, [items.length, isPaused, autoPlayInterval, skipNextAutoPlay]);
+  }, [items.length, isPaused, manualPause, focused, autoPlayInterval, skipNextAutoPlay]);
 
   const goToPrevious = useCallback(() => {
     isManualChange.current = true;
@@ -482,16 +492,10 @@ export default function BannerCarousel({
   if (isLoading || !shouldLoad) {
     return (
       <div
-        className={`relative w-full ${bannerHeightClassMap[bannerHeightScale]} bg-gradient-to-b from-gray-100 to-gray-200 dark:from-gray-800 dark:to-gray-900 overflow-hidden flex items-center justify-center`}
+        className={`relative w-full ${bannerHeightClassMap[bannerHeightScale]} library-banner flex items-center justify-center`}
+        role='status' aria-label='正在加载推荐'
       >
-        <Image
-          src='/logo.png'
-          alt='MoonTVPlus'
-          width={120}
-          height={120}
-          className='opacity-50'
-          priority
-        />
+        <MoonMark />
       </div>
     );
   }
@@ -504,14 +508,16 @@ export default function BannerCarousel({
 
   return (
     <div
-      className={`relative w-full ${bannerHeightClassMap[bannerHeightScale]} overflow-hidden group`}
+      className={`relative w-full ${bannerHeightClassMap[bannerHeightScale]} library-banner overflow-hidden group`}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => setFocused(event.currentTarget.contains(event.relatedTarget))}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      onClick={() => {
-        // 移动端点击整个轮播图跳转
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest('button')) return;
         if (window.innerWidth < 768) {
           handlePlay(currentItem.title);
         }
@@ -569,23 +575,23 @@ export default function BannerCarousel({
                   item.backdrop_path || item.poster_path
                 )}
                 alt={item.title}
-                className='absolute inset-0 w-full h-full object-cover'
+                className={item.backdrop_path ? 'absolute inset-0 h-full w-full object-cover' : 'absolute right-[4%] top-[6%] h-[88%] w-[38%] object-contain'}
                 loading={index === 0 ? 'eager' : 'lazy'}
               />
             )}
             {/* 渐变遮罩 */}
-            <div className='absolute inset-0 bg-gradient-to-r from-black/80 via-black/50 to-transparent'></div>
+            <div className='absolute inset-0 bg-gradient-to-r from-[#0b121e]/95 via-[#101722]/45 to-transparent'></div>
             <div className='absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent'></div>
           </div>
         ))}
       </div>
 
       {/* 内容信息 */}
-      <div className='absolute inset-0 flex items-end p-8 md:p-12 pointer-events-none'>
-        <div className='max-w-2xl space-y-4'>
+      <div className='absolute inset-0 flex items-center px-5 pb-7 sm:px-9 pointer-events-none'>
+        <div className='w-[59%] max-w-xl space-y-3'>
           <h2
             ref={titleRef}
-            className='text-3xl md:text-5xl font-bold text-white drop-shadow-lg'
+            className='line-clamp-2 break-words text-2xl md:text-3xl xl:text-4xl font-semibold text-white'
             style={
               isMobileView && bannerHeightScale === '1'
                 ? { fontSize: `${mobileTitleFontSize}px` }
@@ -595,9 +601,9 @@ export default function BannerCarousel({
             <span ref={titleTextRef}>{currentItem.title}</span>
           </h2>
 
-          <div className='flex items-center gap-2 md:gap-3 text-sm md:text-base text-white/90 flex-wrap'>
+          <div className='inline-flex max-h-14 overflow-hidden items-center gap-2 text-xs sm:text-sm leading-none text-white/90 flex-wrap'>
             {currentItem.vote_average > 0 && (
-              <span className='px-2 py-1 bg-yellow-500 text-black font-semibold rounded'>
+              <span className='library-badge bg-brass-400 text-[#21170b] font-semibold'>
                 {currentItem.vote_average.toFixed(1)}
               </span>
             )}
@@ -606,7 +612,7 @@ export default function BannerCarousel({
               ? currentItem.tags.slice(0, 3).map((tag, index) => (
                   <span
                     key={index}
-                    className='px-2 py-1 bg-white/20 backdrop-blur-sm rounded text-sm'
+                    className='library-badge bg-white/15'
                   >
                     {tag}
                   </span>
@@ -618,7 +624,7 @@ export default function BannerCarousel({
                 currentItem.genres.slice(0, 3).map((genre, index) => (
                   <span
                     key={index}
-                    className='px-2 py-1 bg-white/20 backdrop-blur-sm rounded text-sm'
+                    className='library-badge bg-white/15'
                   >
                     {genre}
                   </span>
@@ -627,7 +633,7 @@ export default function BannerCarousel({
                 getGenreNames(currentItem.genre_ids, 3).map((genre) => (
                   <span
                     key={genre}
-                    className='px-2 py-1 bg-white/20 backdrop-blur-sm rounded text-sm'
+                    className='library-badge bg-white/15'
                   >
                     {genre}
                   </span>
@@ -643,14 +649,14 @@ export default function BannerCarousel({
               e.stopPropagation();
               handlePlay(currentItem.title);
             }}
-            className='hidden md:flex items-center gap-2 px-6 py-3 bg-gray-500/30 hover:bg-gray-500/50 backdrop-blur-sm text-white font-semibold rounded-lg transition-all pointer-events-auto'
+            className='inline-flex h-11 items-center gap-2 px-4 bg-brass-400 hover:bg-brass-300 text-[#21170b] text-sm leading-none font-semibold rounded-[10px] transition-colors pointer-events-auto'
           >
-            <Play className='w-5 h-5 fill-white' />
+            <Play className='w-4 h-4 fill-current' />
             立即播放
           </button>
 
           {currentItem.overview && (
-            <p className='text-sm md:text-base text-white/80 line-clamp-3 drop-shadow-md'>
+            <p className='hidden text-sm leading-relaxed text-white/80 lg:line-clamp-2'>
               {currentItem.overview}
             </p>
           )}
@@ -660,24 +666,24 @@ export default function BannerCarousel({
       {/* 左右切换按钮 - 只在桌面端显示 */}
       <button
         onClick={goToPrevious}
-        className='hidden md:flex absolute left-4 top-1/2 -translate-y-1/2 w-12 h-12 bg-black/30 hover:bg-black/60 text-white rounded-full items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300'
+        className='hidden md:flex absolute bottom-3 right-16 h-11 w-11 bg-black/40 hover:bg-black/70 text-white rounded-full items-center justify-center'
         aria-label='上一张'
       >
-        <ChevronLeft className='w-8 h-8' />
+        <ChevronLeft className='w-5 h-5' />
       </button>
       <button
         onClick={goToNext}
-        className='hidden md:flex absolute right-4 top-1/2 -translate-y-1/2 w-12 h-12 bg-black/30 hover:bg-black/60 text-white rounded-full items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300'
+        className='hidden md:flex absolute bottom-3 right-4 h-11 w-11 bg-black/40 hover:bg-black/70 text-white rounded-full items-center justify-center'
         aria-label='下一张'
       >
-        <ChevronRight className='w-8 h-8' />
+        <ChevronRight className='w-5 h-5' />
       </button>
 
       {/* 音量控制按钮 - 只在有豆瓣预告片时显示 */}
       {currentItem.trailer_url && enableTrailers && (
         <button
           onClick={toggleMute}
-          className='absolute top-2 right-2 md:top-4 md:right-4 w-8 h-8 md:w-10 md:h-10 bg-black/30 hover:bg-black/60 text-white rounded-full flex items-center justify-center transition-all duration-300 z-10'
+          className='absolute top-2 right-2 md:top-4 md:right-4 w-11 h-11 bg-black/30 hover:bg-black/60 text-white rounded-full flex items-center justify-center transition-all duration-300 z-10'
           aria-label={isMuted ? '开启声音' : '关闭声音'}
         >
           {isMuted ? (
@@ -689,15 +695,18 @@ export default function BannerCarousel({
       )}
 
       {/* 指示器 */}
-      <div className='absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-2'>
+      <div className='absolute bottom-0 left-2 flex max-w-[75%] items-center gap-1 overflow-x-auto scrollbar-hide sm:left-5'>
+        <button className='inline-flex h-11 w-11 shrink-0 items-center justify-center text-white' onClick={() => setManualPause(!manualPause)} aria-label={manualPause ? '继续轮播' : '暂停轮播'}>
+          {manualPause ? <Play size={15} /> : <Pause size={15} />}
+        </button>
         {items.map((_, index) => (
           <button
             key={index}
             onClick={() => goToSlide(index)}
-            className={`h-1.5 rounded-full transition-all duration-300 ${
+            className={`flex h-11 shrink-0 items-center justify-center after:h-1 after:w-full after:rounded-full transition-all duration-300 ${
               index === currentIndex
-                ? 'w-8 bg-white'
-                : 'w-1.5 bg-white/50 hover:bg-white/80'
+                ? 'w-7 after:bg-brass-400'
+                : 'w-3 after:bg-white/50 hover:after:bg-white/80'
             }`}
             aria-label={`跳转到第 ${index + 1} 张`}
           />

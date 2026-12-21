@@ -1025,9 +1025,18 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
           className={`group relative w-full rounded-lg bg-transparent transition-all duration-300 ease-in-out ${
             isInvalidFavorite
               ? 'cursor-not-allowed'
-              : `hover:scale-[1.05] hover:z-[500] ${isUpcoming ? 'cursor-default' : 'cursor-pointer'}`
-          } ${showUpcomingInfo ? 'scale-[1.05] z-[500]' : ''}`}
+              : `hover:-translate-y-0.5 hover:z-20 ${isUpcoming ? 'cursor-default' : 'cursor-pointer'}`
+          } ${showUpcomingInfo ? '-translate-y-0.5 z-20' : ''}`}
           aria-disabled={isInvalidFavorite || undefined}
+          role={isUpcoming ? undefined : 'button'}
+          tabIndex={isInvalidFavorite || isUpcoming ? undefined : 0}
+          aria-label={actualTitle}
+          onKeyDown={(event) => {
+            if (event.currentTarget === event.target && !isInvalidFavorite && !isUpcoming && (event.key === 'Enter' || event.key === ' ')) {
+              event.preventDefault();
+              event.currentTarget.click();
+            }
+          }}
           onClick={handleClick}
           {...longPressProps}
           style={
@@ -1071,7 +1080,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
         >
           {/* 海报容器：不在外层 overflow-hidden，避免裁切来源数量浮层 */}
           <div
-            className={`relative rounded-lg ${
+            className={`relative library-poster ${
               origin === 'live'
                 ? 'ring-1 ring-gray-300/80 dark:ring-gray-600/80'
                 : ''
@@ -1091,7 +1100,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
             }}
           >
             {/* 仅图片层做圆角裁剪 */}
-            <div className='absolute inset-0 overflow-hidden rounded-lg'>
+            <div className='absolute inset-0 overflow-hidden rounded-[10px]'>
               {/* 骨架屏 */}
               {!isLoading && !isDirectPlaySource && (
                 <ImagePlaceholder
@@ -1265,7 +1274,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
                   <PlayCircleIcon
                     size={50}
                     strokeWidth={0.8}
-                    className='text-white fill-transparent transition-all duration-300 ease-out hover:fill-green-500 hover:scale-[1.1]'
+                    className='text-white fill-transparent transition-all duration-300 ease-out hover:fill-accent hover:scale-[1.1]'
                     style={
                       {
                         WebkitUserSelect: 'none',
@@ -1346,7 +1355,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
             {/* 季度徽章 */}
             {seasonNumber && (
               <div
-                className='absolute top-2 left-2 bg-blue-500/80 text-white text-xs font-medium px-2 py-1 rounded backdrop-blur-sm shadow-sm transition-all duration-300 ease-out group-hover:opacity-90'
+                className='absolute top-2 left-2 library-badge bg-[#101722]/85 text-white font-medium backdrop-blur-sm shadow-sm transition-all duration-300 ease-out group-hover:opacity-90'
                 style={
                   {
                     WebkitUserSelect: 'none',
@@ -1426,7 +1435,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
                 </div>
               ) : (
                 <div
-                  className='absolute top-2 right-2 bg-pink-500 text-white text-xs font-bold w-7 h-7 rounded-full flex items-center justify-center shadow-md transition-all duration-300 ease-out group-hover:scale-110'
+                  className='absolute top-2 right-2 bg-brass-400 text-[#21170b] text-xs font-semibold leading-none w-7 h-7 rounded-full flex items-center justify-center shadow-md transition-all duration-300 ease-out group-hover:scale-110'
                   style={
                     {
                       WebkitUserSelect: 'none',
@@ -2113,7 +2122,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
                   }}
                 >
                   <div
-                    className='h-full bg-green-500 transition-all duration-500 ease-out'
+                    className='h-full bg-accent transition-all duration-500 ease-out'
                     style={
                       {
                         width: `${progress}%`,
@@ -2132,7 +2141,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
 
               {/* 标题 */}
               <div
-                className='mt-2 text-center'
+                className='mt-2 text-left'
                 style={
                   {
                     WebkitUserSelect: 'none',

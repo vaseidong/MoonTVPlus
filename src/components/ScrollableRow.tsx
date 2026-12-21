@@ -10,12 +10,11 @@ interface ScrollableRowProps {
 export default function ScrollableRow({
   children,
   scrollDistance = 1000,
-  bottomPadding = 'pb-12 sm:pb-14',
+  bottomPadding = 'pb-2',
 }: ScrollableRowProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [showLeftScroll, setShowLeftScroll] = useState(false);
   const [showRightScroll, setShowRightScroll] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
 
   const checkScroll = () => {
     if (containerRef.current) {
@@ -78,7 +77,7 @@ export default function ScrollableRow({
     if (containerRef.current) {
       containerRef.current.scrollBy({
         left: scrollDistance,
-        behavior: 'smooth',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
       });
     }
   };
@@ -87,84 +86,32 @@ export default function ScrollableRow({
     if (containerRef.current) {
       containerRef.current.scrollBy({
         left: -scrollDistance,
-        behavior: 'smooth',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
       });
     }
   };
 
   return (
     <div
-      className='relative'
-      onMouseEnter={() => {
-        setIsHovered(true);
-        // 当鼠标进入时重新检查一次
-        checkScroll();
-      }}
-      onMouseLeave={() => setIsHovered(false)}
+      className='library-row relative'
+      onMouseEnter={checkScroll}
     >
       <div
         ref={containerRef}
-        className={`flex space-x-2 sm:space-x-4 overflow-x-auto scrollbar-hide py-1 sm:py-2 ${bottomPadding} px-4 sm:px-6`}
+        className={`flex gap-3 sm:gap-4 overflow-x-auto scrollbar-hide pt-1 ${bottomPadding}`}
         onScroll={checkScroll}
       >
         {children}
       </div>
       {showLeftScroll && (
-        <div
-          className={`hidden sm:flex absolute left-0 top-0 bottom-0 w-16 items-center justify-center z-[600] transition-opacity duration-200 ${
-            isHovered ? 'opacity-100' : 'opacity-0'
-          }`}
-          style={{
-            background: 'transparent',
-            pointerEvents: 'none', // 允许点击穿透
-          }}
-        >
-          <div
-            className='absolute inset-0 flex items-center justify-center'
-            style={{
-              top: '40%',
-              bottom: '60%',
-              left: '-4.5rem',
-              pointerEvents: 'auto',
-            }}
-          >
-            <button
-              onClick={handleScrollLeftClick}
-              className='w-12 h-12 bg-white/95 rounded-full shadow-lg flex items-center justify-center hover:bg-white border border-gray-200 transition-transform hover:scale-105 dark:bg-gray-800/90 dark:hover:bg-gray-700 dark:border-gray-600'
-            >
-              <ChevronLeft className='w-6 h-6 text-gray-600 dark:text-gray-300' />
-            </button>
-          </div>
-        </div>
+        <button onClick={handleScrollLeftClick} className='row-step -left-3' aria-label='向左滚动'>
+          <ChevronLeft size={21} />
+        </button>
       )}
-
       {showRightScroll && (
-        <div
-          className={`hidden sm:flex absolute right-0 top-0 bottom-0 w-16 items-center justify-center z-[600] transition-opacity duration-200 ${
-            isHovered ? 'opacity-100' : 'opacity-0'
-          }`}
-          style={{
-            background: 'transparent',
-            pointerEvents: 'none', // 允许点击穿透
-          }}
-        >
-          <div
-            className='absolute inset-0 flex items-center justify-center'
-            style={{
-              top: '40%',
-              bottom: '60%',
-              right: '-4.5rem',
-              pointerEvents: 'auto',
-            }}
-          >
-            <button
-              onClick={handleScrollRightClick}
-              className='w-12 h-12 bg-white/95 rounded-full shadow-lg flex items-center justify-center hover:bg-white border border-gray-200 transition-transform hover:scale-105 dark:bg-gray-800/90 dark:hover:bg-gray-700 dark:border-gray-600'
-            >
-              <ChevronRight className='w-6 h-6 text-gray-600 dark:text-gray-300' />
-            </button>
-          </div>
-        </div>
+        <button onClick={handleScrollRightClick} className='row-step -right-3' aria-label='向右滚动'>
+          <ChevronRight size={21} />
+        </button>
       )}
     </div>
   );
