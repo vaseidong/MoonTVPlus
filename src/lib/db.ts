@@ -130,7 +130,8 @@ function getTursoAdapter(): any {
  * 开发环境：使用 better-sqlite3
  * 生产环境：使用 Cloudflare D1
  */
-function getD1Adapter(): any {
+// @author yangxingdong 专区榜单与账号偏好分开存储，复用同一个服务端绑定。
+export function getD1Adapter(): any {
   // 动态导入适配器以避免客户端打包
   const { CloudflareD1Adapter, SQLiteAdapter } = require('./d1-adapter');
 

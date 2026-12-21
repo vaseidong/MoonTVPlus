@@ -37,6 +37,15 @@ const row = {
   vod_time: '2025-01-01 08:00:00',
 };
 const original = global.fetch;
+test('charts require special access, refresh is restricted, payload never selects ordinary sources',async()=>{
+  getAuthInfoFromCookie.mockReturnValue({username:'test',role:'user'});
+  getAvailableApiSites.mockResolvedValue([]);
+  expect((await call({mode:'charts'},false)).status).toBe(404);
+  expect((await call({mode:'charts'})).status).toBe(403);
+  getAvailableApiSites.mockResolvedValue([site]);
+  expect((await call({mode:'refreshCharts'})).status).toBe(403);
+  getAuthInfoFromCookie.mockReset();
+});
 jest.mock('@/lib/db', () => ({ db: { syncUnder: jest.fn() } }));
 test('sync uses the signed-in account and only recommendation fields', async () => {
   const {db} = require('@/lib/db');

@@ -49,6 +49,35 @@ export async function POST(req: NextRequest) {
       return reply({},503);
     }
   }
+  if (body?.mode === 'charts' || body?.mode === 'refreshCharts') {
+    const sites = await getAvailableApiSites(user, true);
+    if (!sites.length) return reply({}, 403);
+    const refresh = body.mode === 'refreshCharts';
+    if (refresh && (user !== process.env.USERNAME || getAuthInfoFromCookie(req)?.role !== 'owner'))
+      return reply({}, 403);
+    try {
+      const { getD1Adapter } = await import('@/lib/db');
+      const { readCharts, refreshCharts } = await import('@/lib/under-chart-job');
+      const { visibleCharts } = await import('@/lib/under-charts');
+      const db = getD1Adapter();
+      if (refresh) {
+        if (typeof body.code !== 'string' || !/^[A-Z]{2,10}-\d{2,8}$/.test(body.code)) return reply({},400);
+        return reply(await refreshCharts(db,body.code,sites));
+      }
+      const {state} = await readCharts(db);
+      const config = await getConfig();
+      const result = visibleCharts(state, sites, (category) => config.SiteConfig.DisableYellowFilter || !yellowWords.some((word) => category.includes(word)));
+      if (body.code) {
+        if (typeof body.code !== 'string' || !/^[A-Z]{2,10}-\d{2,8}$/.test(body.code)) return reply({},400);
+        const group = [...result.popular, ...result.recent].find((g) =>
+          g.some((f) => f.source === body.source && f.id === body.id && rank(f.title, body.code) < 2));
+        return reply({ films: group || [] });
+      }
+      return reply(result);
+    } catch {
+      return reply({}, 503);
+    }
+  }
   if (!body || !['sources', 'latest', 'random', 'search'].includes(body.mode))
     return reply({}, 400);
   const sites = await getAvailableApiSites(user, true);
