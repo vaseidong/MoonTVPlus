@@ -1,3 +1,4 @@
+/* eslint-env jest */
 import { isVariety, varietyEpisode, varietyRows, stepEpisode, matchVariety, varietyProgressKey, sameSeasonTitle } from '@/lib/variety';
 
 test('跨源按真实内容匹配，拒绝冲突和重复项，不因为下标相同就续播', () => {
@@ -94,6 +95,28 @@ test('筛选在整个目录上执行，点击、前后集和屏蔽规则都使�
   expect(stepEpisode(rows, 2, 1, '正片', t=>t.includes('下'))).toBe(8);
   expect(stepEpisode(rows, 8, 1, '正片')).toBe(-1);
   expect(stepEpisode(rows, 0, 1, '加更')).toBe(5);
-  expect(stepEpisode(rows, 2, 1, '全部')).toBe(3);
+  expect(stepEpisode(rows, 2, 1, '全部')).toBe(4);
   expect(varietyRows({...show(['']),episodes:['a','b']}).map(r=>r.title)).toEqual(['片源第 1 条','片源第 2 条']);
+});
+
+test('全部列表按当前条目所属分类前后切换，不跨过分类首尾', () => {
+  const rows = varietyRows(
+    show([
+      '第1期上',
+      '沉浸版第1期上',
+      '第1期加更',
+      '第1期下',
+      '第1期纯享',
+      '第2期加更',
+      '第2期上',
+    ])
+  );
+  for (const [first, second] of [[0, 3], [1, 4], [2, 5]]) {
+    expect(stepEpisode(rows, first, 1, '全部')).toBe(second);
+    expect(stepEpisode(rows, second, -1, '全部')).toBe(first);
+    expect(stepEpisode(rows, first, -1, '全部')).toBe(-1);
+  }
+  expect(stepEpisode(rows, 4, 1, '全部')).toBe(-1);
+  expect(stepEpisode(rows, 5, 1, '全部')).toBe(-1);
+  expect(stepEpisode(rows, 0, 1, '全部', (t) => t.includes('下'))).toBe(6);
 });

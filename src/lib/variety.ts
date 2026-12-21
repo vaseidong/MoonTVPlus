@@ -132,9 +132,11 @@ export function stepEpisode(
   rows: VarietyRow[], current: number, direction: 1 | -1, group: VarietyGroup,
   hidden?: (title: string) => boolean
 ) {
+  // 「全部」只影响目录展示，切集跟随当前播放条目的分类。
+  const playbackGroup = group === '全部' ? rows[current]?.group : group;
   for (let i = current + direction; i >= 0 && i < rows.length; i += direction) {
     const row = rows[i];
-    if ((group === '全部' || row.group === group) && !hidden?.(row.title)) return i;
+    if (row.group === playbackGroup && !hidden?.(row.title)) return i;
   }
   return -1;
 }

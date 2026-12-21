@@ -9743,10 +9743,10 @@ function PlayPageClient() {
             currentTime >
             artPlayerRef.current.duration + skipConfigRef.current.outro_time
           ) {
-            if (
-              currentEpisodeIndexRef.current <
-              (detailRef.current?.episodes?.length || 1) - 1
-            ) {
+            const hasNext = varietyNav.current.variety
+              ? adjacentEpisode(1) >= 0
+              : currentEpisodeIndexRef.current < (detailRef.current?.episodes?.length || 1) - 1;
+            if (hasNext) {
               handleNextEpisode();
             } else {
               artPlayerRef.current.pause();
