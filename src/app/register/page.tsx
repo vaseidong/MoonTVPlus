@@ -9,7 +9,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { CURRENT_VERSION } from '@/lib/version';
 import { checkForUpdates, UpdateStatus } from '@/lib/version_check';
 
-import { useSite } from '@/components/SiteProvider';
+import LibraryBrand from '@/components/LibraryBrand';
 import { ThemeToggle } from '@/components/ThemeToggle';
 
 // 版本显示组件
@@ -86,7 +86,6 @@ function RegisterPageClient() {
   const [registerSuccess, setRegisterSuccess] = useState(false);
   const [telegramBind, setTelegramBind] = useState<{ code: string; deepLink?: string } | null>(null);
 
-  const { siteName } = useSite();
 
   // 在客户端挂载后设置配置
   useEffect(() => {
@@ -259,7 +258,7 @@ function RegisterPageClient() {
 
   return (
     <div
-      className='relative min-h-screen flex items-center justify-center px-4 overflow-hidden'
+      className='library-auth'
       style={backgroundImage ? {
         backgroundImage: `url(${backgroundImage})`,
         backgroundSize: 'cover',
@@ -267,13 +266,11 @@ function RegisterPageClient() {
         backgroundRepeat: 'no-repeat'
       } : undefined}
     >
-      <div className='absolute top-4 right-4'>
+      <div className='absolute top-[calc(12px+var(--safe-top))] right-4 z-20'>
         <ThemeToggle />
       </div>
-      <div className='relative z-10 w-full max-w-md rounded-3xl bg-gradient-to-b from-white/90 via-white/70 to-white/40 dark:from-zinc-900/90 dark:via-zinc-900/70 dark:to-zinc-900/40 shadow-2xl p-10 dark:border dark:border-zinc-800'>
-        <h1 className='text-green-600 tracking-tight text-center text-3xl font-extrabold mb-2 bg-clip-text drop-shadow-sm'>
-          {siteName}
-        </h1>
+      <div className='library-auth-card relative z-10'>
+        <h1 className='mb-3 text-center'><LibraryBrand /></h1>
         <p className='text-center text-sm text-gray-600 dark:text-gray-400 mb-8'>
           创建新账号
         </p>
@@ -313,13 +310,13 @@ function RegisterPageClient() {
             <button
               type='button'
               onClick={() => router.replace(searchParams.get('redirect') || '/login')}
-              className='inline-flex w-full justify-center rounded-lg bg-green-600 py-3 text-base font-semibold text-white shadow-lg transition-all duration-200 hover:bg-green-700'
+              className='app-primary inline-flex w-full items-center justify-center text-base disabled:cursor-not-allowed disabled:opacity-50'
             >
               前往登录
             </button>
           </div>
         ) : (
-        <form onSubmit={handleSubmit} className='space-y-6'>
+        <form onSubmit={handleSubmit} className='space-y-5'>
           <div>
             <label htmlFor='username' className='sr-only'>
               用户名
@@ -332,7 +329,7 @@ function RegisterPageClient() {
                 id='username'
                 type='text'
                 autoComplete='username'
-                className='block w-full rounded-lg border-0 py-3 pl-10 pr-4 text-gray-900 dark:text-gray-100 shadow-sm ring-1 ring-white/60 dark:ring-white/20 placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:ring-2 focus:ring-green-500 focus:outline-none sm:text-base bg-white/60 dark:bg-zinc-800/60'
+                className='app-field block w-full py-3 pl-10 pr-4 text-base'
                 placeholder='输入用户名'
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -352,14 +349,15 @@ function RegisterPageClient() {
                 id='password'
                 type={showPassword ? 'text' : 'password'}
                 autoComplete='new-password'
-                className='block w-full rounded-lg border-0 py-3 pl-10 pr-12 text-gray-900 dark:text-gray-100 shadow-sm ring-1 ring-white/60 dark:ring-white/20 placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:ring-2 focus:ring-green-500 focus:outline-none sm:text-base bg-white/60 dark:bg-zinc-800/60'
+                className='app-field block w-full py-3 pl-10 pr-12 text-base'
                 placeholder='输入密码（至少6位）'
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
               <button
                 type='button'
-                className='absolute inset-y-0 right-0 flex items-center pr-3 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                className='absolute inset-y-0 right-0 inline-flex w-11 items-center justify-center text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                aria-label={showPassword ? '隐藏密码' : '显示密码'}
                 onClick={() => setShowPassword(!showPassword)}
               >
                 {showPassword ? (
@@ -383,14 +381,15 @@ function RegisterPageClient() {
                 id='confirmPassword'
                 type={showConfirmPassword ? 'text' : 'password'}
                 autoComplete='new-password'
-                className='block w-full rounded-lg border-0 py-3 pl-10 pr-12 text-gray-900 dark:text-gray-100 shadow-sm ring-1 ring-white/60 dark:ring-white/20 placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:ring-2 focus:ring-green-500 focus:outline-none sm:text-base bg-white/60 dark:bg-zinc-800/60'
+                className='app-field block w-full py-3 pl-10 pr-12 text-base'
                 placeholder='再次输入密码'
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
               />
               <button
                 type='button'
-                className='absolute inset-y-0 right-0 flex items-center pr-3 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                className='absolute inset-y-0 right-0 inline-flex w-11 items-center justify-center text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                aria-label={showConfirmPassword ? '隐藏密码' : '显示密码'}
                 onClick={() => setShowConfirmPassword(!showConfirmPassword)}
               >
                 {showConfirmPassword ? (
@@ -414,7 +413,7 @@ function RegisterPageClient() {
                 <input
                   id='inviteCode'
                   type='text'
-                  className='block w-full rounded-lg border-0 py-3 pl-10 pr-4 text-gray-900 dark:text-gray-100 shadow-sm ring-1 ring-white/60 dark:ring-white/20 placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:ring-2 focus:ring-green-500 focus:outline-none sm:text-base bg-white/60 dark:bg-zinc-800/60'
+                  className='app-field block w-full py-3 pl-10 pr-4 text-base'
                   placeholder='输入邀请码'
                   value={inviteCode}
                   onChange={(e) => setInviteCode(e.target.value)}
@@ -429,7 +428,7 @@ function RegisterPageClient() {
           )}
 
           {error && (
-            <p className='text-sm text-red-600 dark:text-red-400'>{error}</p>
+            <p role='alert' className='text-sm text-red-600 dark:text-red-400'>{error}</p>
           )}
 
           {/* 注册按钮 */}
@@ -440,7 +439,7 @@ function RegisterPageClient() {
               (siteConfig?.RequireRegistrationInviteCode && !inviteCode.trim()) ||
               (siteConfig?.RegistrationRequireTurnstile && !turnstileToken)
             }
-            className='inline-flex w-full justify-center rounded-lg bg-green-600 py-3 text-base font-semibold text-white shadow-lg transition-all duration-200 hover:from-green-600 hover:to-blue-600 disabled:cursor-not-allowed disabled:opacity-50'
+            className='app-primary inline-flex w-full items-center justify-center text-base disabled:cursor-not-allowed disabled:opacity-50'
           >
             {loading ? '注册中...' : '注册'}
           </button>
@@ -450,7 +449,7 @@ function RegisterPageClient() {
             <button
               type='button'
               onClick={() => router.push('/login')}
-              className='text-sm text-green-600 dark:text-green-400 hover:text-green-700 dark:hover:text-green-300 transition-colors'
+              className='text-sm font-medium text-accent hover:underline'
             >
               已有账号？返回登录
             </button>
@@ -467,7 +466,7 @@ function RegisterPageClient() {
 
 export default function RegisterPage() {
   return (
-    <Suspense fallback={<div>Loading...</div>}>
+    <Suspense fallback={<div className='library-auth text-muted' role='status'>加载中…</div>}>
       <RegisterPageClient />
     </Suspense>
   );

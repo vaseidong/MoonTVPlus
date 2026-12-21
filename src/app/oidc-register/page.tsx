@@ -5,7 +5,7 @@ import { Suspense, useEffect, useState } from 'react';
 
 import { CURRENT_VERSION } from '@/lib/version';
 
-import { useSite } from '@/components/SiteProvider';
+import LibraryBrand from '@/components/LibraryBrand';
 import { ThemeToggle } from '@/components/ThemeToggle';
 
 function OIDCRegisterPageClient() {
@@ -15,7 +15,6 @@ function OIDCRegisterPageClient() {
   const [loading, setLoading] = useState(false);
   const [oidcInfo, setOidcInfo] = useState<any>(null);
 
-  const { siteName } = useSite();
 
   // 检查OIDC session
   useEffect(() => {
@@ -78,14 +77,12 @@ function OIDCRegisterPageClient() {
   }
 
   return (
-    <div className='relative min-h-screen flex items-center justify-center px-4 overflow-hidden'>
-      <div className='absolute top-4 right-4'>
+    <div className='library-auth'>
+      <div className='absolute top-[calc(12px+var(--safe-top))] right-4 z-20'>
         <ThemeToggle />
       </div>
-      <div className='relative z-10 w-full max-w-md rounded-3xl bg-gradient-to-b from-white/90 via-white/70 to-white/40 dark:from-zinc-900/90 dark:via-zinc-900/70 dark:to-zinc-900/40 backdrop-blur-xl shadow-2xl p-10 dark:border dark:border-zinc-800'>
-        <h1 className='text-green-600 tracking-tight text-center text-3xl font-extrabold mb-2 bg-clip-text drop-shadow-sm'>
-          {siteName}
-        </h1>
+      <div className='library-auth-card relative z-10'>
+        <h1 className='mb-3 text-center'><LibraryBrand /></h1>
         <p className='text-center text-sm text-gray-600 dark:text-gray-400 mb-8'>
           完成OIDC注册
         </p>
@@ -115,7 +112,7 @@ function OIDCRegisterPageClient() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className='space-y-6'>
+        <form onSubmit={handleSubmit} className='space-y-5'>
           <div>
             <label htmlFor='username' className='block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2'>
               选择用户名
@@ -124,7 +121,7 @@ function OIDCRegisterPageClient() {
               id='username'
               type='text'
               autoComplete='username'
-              className='block w-full rounded-lg border-0 py-3 px-4 text-gray-900 dark:text-gray-100 shadow-sm ring-1 ring-white/60 dark:ring-white/20 placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:ring-2 focus:ring-green-500 focus:outline-none sm:text-base bg-white/60 dark:bg-zinc-800/60 backdrop-blur'
+              className='app-field block w-full py-3 px-4 text-base'
               placeholder='输入用户名（3-20位字母、数字、下划线）'
               value={username}
               onChange={(e) => setUsername(e.target.value)}
@@ -135,13 +132,13 @@ function OIDCRegisterPageClient() {
           </div>
 
           {error && (
-            <p className='text-sm text-red-600 dark:text-red-400'>{error}</p>
+            <p role='alert' className='text-sm text-red-600 dark:text-red-400'>{error}</p>
           )}
 
           <button
             type='submit'
             disabled={!username || loading}
-            className='inline-flex w-full justify-center rounded-lg bg-green-600 py-3 text-base font-semibold text-white shadow-lg transition-all duration-200 hover:from-green-600 hover:to-blue-600 disabled:cursor-not-allowed disabled:opacity-50'
+            className='app-primary inline-flex w-full items-center justify-center text-base disabled:cursor-not-allowed disabled:opacity-50'
           >
             {loading ? '注册中...' : '完成注册'}
           </button>
@@ -151,7 +148,7 @@ function OIDCRegisterPageClient() {
             <button
               type='button'
               onClick={() => router.push('/login')}
-              className='text-sm text-green-600 dark:text-green-400 hover:text-green-700 dark:hover:text-green-300 transition-colors'
+              className='text-sm font-medium text-accent hover:underline'
             >
               返回登录
             </button>
@@ -169,7 +166,7 @@ function OIDCRegisterPageClient() {
 
 export default function OIDCRegisterPage() {
   return (
-    <Suspense fallback={<div>Loading...</div>}>
+    <Suspense fallback={<div className='library-auth text-muted' role='status'>加载中…</div>}>
       <OIDCRegisterPageClient />
     </Suspense>
   );

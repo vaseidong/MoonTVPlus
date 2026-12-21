@@ -132,17 +132,17 @@ const buttonStyles = {
     'px-2 py-1 text-xs font-medium bg-yellow-600 hover:bg-yellow-700 dark:bg-yellow-600 dark:hover:bg-yellow-700 text-white rounded-md transition-colors',
   // 圆角小按钮（用于表格操作）
   roundedPrimary:
-    'inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800 hover:bg-blue-200 dark:bg-blue-900/40 dark:hover:bg-blue-900/60 dark:text-blue-200 transition-colors',
+    'inline-flex min-h-9 items-center px-3 leading-none rounded-lg text-xs font-medium bg-blue-100 text-blue-800 hover:bg-blue-200 dark:bg-blue-900/40 dark:hover:bg-blue-900/60 dark:text-blue-200 transition-colors',
   roundedSuccess:
-    'inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium bg-green-100 text-green-800 hover:bg-green-200 dark:bg-green-900/40 dark:hover:bg-green-900/60 dark:text-green-200 transition-colors',
+    'inline-flex min-h-9 items-center px-3 leading-none rounded-lg text-xs font-medium bg-green-100 text-green-800 hover:bg-green-200 dark:bg-green-900/40 dark:hover:bg-green-900/60 dark:text-green-200 transition-colors',
   roundedDanger:
-    'inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium bg-red-100 text-red-800 hover:bg-red-200 dark:bg-red-900/40 dark:hover:bg-red-900/60 dark:text-red-200 transition-colors',
+    'inline-flex min-h-9 items-center px-3 leading-none rounded-lg text-xs font-medium bg-red-100 text-red-800 hover:bg-red-200 dark:bg-red-900/40 dark:hover:bg-red-900/60 dark:text-red-200 transition-colors',
   roundedSecondary:
-    'inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 hover:bg-gray-200 dark:bg-gray-700/40 dark:hover:bg-gray-700/60 dark:text-gray-200 transition-colors',
+    'inline-flex min-h-9 items-center px-3 leading-none rounded-lg text-xs font-medium bg-gray-100 text-gray-800 hover:bg-gray-200 dark:bg-gray-700/40 dark:hover:bg-gray-700/60 dark:text-gray-200 transition-colors',
   roundedWarning:
-    'inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800 hover:bg-yellow-200 dark:bg-yellow-900/40 dark:hover:bg-yellow-900/60 dark:text-yellow-200 transition-colors',
+    'inline-flex min-h-9 items-center px-3 leading-none rounded-lg text-xs font-medium bg-yellow-100 text-yellow-800 hover:bg-yellow-200 dark:bg-yellow-900/40 dark:hover:bg-yellow-900/60 dark:text-yellow-200 transition-colors',
   roundedPurple:
-    'inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800 hover:bg-purple-200 dark:bg-purple-900/40 dark:hover:bg-purple-900/60 dark:text-purple-200 transition-colors',
+    'inline-flex min-h-9 items-center px-3 leading-none rounded-lg text-xs font-medium bg-purple-100 text-purple-800 hover:bg-purple-200 dark:bg-purple-900/40 dark:hover:bg-purple-900/60 dark:text-purple-200 transition-colors',
   // 禁用状态
   disabled:
     'px-3 py-1.5 text-sm font-medium bg-gray-400 dark:bg-gray-600 cursor-not-allowed text-white rounded-lg transition-colors',
@@ -7956,7 +7956,7 @@ const VideoSourceConfig = ({
           <button
             onClick={() => handleToggleEnable(source.key)}
             disabled={isLoading(`toggleSource_${source.key}`)}
-            className={`inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium ${
+            className={`inline-flex min-h-9 items-center px-3 leading-none rounded-lg text-xs font-medium ${
               !source.disabled
                 ? buttonStyles.roundedDanger
                 : buttonStyles.roundedSuccess
@@ -9214,7 +9214,7 @@ const CategoryConfig = ({
             disabled={isLoading(
               `toggleCategory_${category.query}_${category.type}`
             )}
-            className={`inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium ${
+            className={`inline-flex min-h-9 items-center px-3 leading-none rounded-lg text-xs font-medium ${
               !category.disabled
                 ? buttonStyles.roundedDanger
                 : buttonStyles.roundedSuccess
@@ -18308,7 +18308,7 @@ const LiveSourceConfig = ({
           <button
             onClick={() => handleToggleEnable(liveSource.key)}
             disabled={isLoading(`toggleLiveSource_${liveSource.key}`)}
-            className={`inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium ${
+            className={`inline-flex min-h-9 items-center px-3 leading-none rounded-lg text-xs font-medium ${
               !liveSource.disabled
                 ? buttonStyles.roundedDanger
                 : buttonStyles.roundedSuccess
@@ -19169,7 +19169,7 @@ const WebLiveConfig = ({
                     <button
                       onClick={() => handleToggle(source.key)}
                       disabled={isLoading(`toggleWebLive_${source.key}`)}
-                      className={`inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium ${
+                      className={`inline-flex min-h-9 items-center px-3 leading-none rounded-lg text-xs font-medium ${
                         !source.disabled
                           ? buttonStyles.roundedDanger
                           : buttonStyles.roundedSuccess
@@ -19454,9 +19454,9 @@ function AdminPageClient() {
   if (loading) {
     return (
       <PageLayout activePath='/admin'>
-        <div className='px-2 sm:px-10 py-4 sm:py-8'>
-          <div className='max-w-[95%] mx-auto'>
-            <h1 className='text-2xl font-bold text-gray-900 dark:text-gray-100 mb-8'>
+        <div className='app-section library-page library-console'>
+          <div className='mx-auto min-w-0'>
+            <h1 className='library-title'>
               管理员设置
             </h1>
             <div className='space-y-4'>
@@ -19828,11 +19828,11 @@ function AdminPageClient() {
 
   return (
     <PageLayout activePath='/admin'>
-      <div className='px-2 sm:px-10 py-4 sm:py-8'>
-        <div className='max-w-[95%] mx-auto'>
+      <div className='app-section library-page library-console'>
+        <div className='mx-auto min-w-0'>
           {/* 标题 + 重置配置按钮 */}
-          <div className='flex items-center gap-2 mb-8'>
-            <h1 className='text-2xl font-bold text-gray-900 dark:text-gray-100'>
+          <div className='flex flex-wrap items-center gap-3 mb-5'>
+            <h1 className='library-title'>
               管理员设置
             </h1>
             {config && role === 'owner' && (
@@ -19906,9 +19906,9 @@ function AdminPageClient() {
           )}
 
           {/* PC：左右结构（侧边栏 + 内容区），两栏各自独立滚动 */}
-          <div className='hidden lg:flex gap-6 lg:h-[calc(100vh-7rem)]'>
+          <div className='hidden lg:flex gap-5 lg:h-[calc(100dvh-10rem)] lg:min-h-[480px]'>
             {/* 侧边栏 */}
-            <nav className='w-56 shrink-0 h-full overflow-y-auto pr-1'>
+            <nav className='app-panel w-48 xl:w-56 shrink-0 h-full overflow-y-auto p-2'>
               <div className='space-y-1'>
                 {visibleNavItems.map((item) =>
                   item.children ? (
