@@ -3,11 +3,14 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { getConfig } from '@/lib/config';
 import { getDanmakuApiBaseUrl } from '@/lib/danmaku/config';
+import { DanmakuTimeoutError, requestDanmaku } from '@/lib/danmaku/request';
 
 export const runtime = 'nodejs';
 
 // 解析弹幕 XML 为 JSON
-function parseXmlDanmaku(xmlText: string): Array<{ p: string; m: string; cid: number }> {
+function parseXmlDanmaku(
+  xmlText: string
+): Array<{ p: string; m: string; cid: number }> {
   const comments: Array<{ p: string; m: string; cid: number }> = [];
 
   // 使用正则表达式提取所有 <d> 标签
@@ -60,49 +63,20 @@ export async function GET(request: NextRequest) {
       apiUrl = `${baseUrl}/api/v2/comment/${episodeId}?format=xml`;
     } else {
       // 通过视频 URL 获取弹幕 - 使用 XML 格式
-      apiUrl = `${baseUrl}/api/v2/comment?url=${encodeURIComponent(url!)}&format=xml`;
+      apiUrl = `${baseUrl}/api/v2/comment?url=${encodeURIComponent(
+        url!
+      )}&format=xml`;
     }
 
-    // 添加超时控制
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 120000); // 2分钟超时
-
-    try {
-      const response = await fetch(apiUrl, {
-        method: 'GET',
-        headers: {
-          'Accept': 'application/xml, text/xml',
-        },
-        signal: controller.signal,
-        keepalive: true,
-      });
-
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      // 获取 XML 文本
-      const xmlText = await response.text();
-
-      // 解析 XML 为 JSON
-      const comments = parseXmlDanmaku(xmlText);
-
-      return NextResponse.json({
-        count: comments.length,
-        comments,
-      });
-    } catch (fetchError) {
-      clearTimeout(timeoutId);
-
-      // 如果是超时错误，返回更友好的错误信息
-      if (fetchError instanceof Error && fetchError.name === 'AbortError') {
-        throw new Error('弹幕服务器请求超时，请稍后重试');
-      }
-
-      throw fetchError;
-    }
+    const xmlText = await requestDanmaku(
+      apiUrl,
+      request.signal,
+      (response) => response.text(),
+      24000,
+      { Accept: 'application/xml, text/xml' }
+    );
+    const comments = parseXmlDanmaku(xmlText);
+    return NextResponse.json({ count: comments.length, comments });
   } catch (error) {
     console.error('获取弹幕代理错误:', error);
     return NextResponse.json(
@@ -110,7 +84,7 @@ export async function GET(request: NextRequest) {
         count: 0,
         comments: [],
       },
-      { status: 500 }
+      { status: error instanceof DanmakuTimeoutError ? 504 : 500 }
     );
   }
 }

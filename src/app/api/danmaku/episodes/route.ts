@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { getConfig } from '@/lib/config';
 import { getDanmakuApiBaseUrl } from '@/lib/danmaku/config';
+import { DanmakuTimeoutError, requestDanmaku } from '@/lib/danmaku/request';
 
 export const runtime = 'nodejs';
 
@@ -33,40 +34,14 @@ export async function GET(request: NextRequest) {
 
     const apiUrl = `${baseUrl}/api/v2/bangumi/${animeId}`;
 
-    // 添加超时控制和重试机制
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30000); // 10秒超时
-
-    try {
-      const response = await fetch(apiUrl, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        signal: controller.signal,
-        // 添加 keepalive 避免连接被重置
-        keepalive: true,
-      });
-
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const data = await response.json();
-
-      return NextResponse.json(data);
-    } catch (fetchError) {
-      clearTimeout(timeoutId);
-
-      // 如果是超时错误，返回更友好的错误信息
-      if (fetchError instanceof Error && fetchError.name === 'AbortError') {
-        throw new Error('弹幕服务器请求超时，请稍后重试');
-      }
-
-      throw fetchError;
-    }
+    const data = await requestDanmaku(
+      apiUrl,
+      request.signal,
+      (response) => response.json(),
+      12000,
+      { 'Content-Type': 'application/json' }
+    );
+    return NextResponse.json(data);
   } catch (error) {
     console.error('获取剧集列表代理错误:', error);
     return NextResponse.json(
@@ -81,7 +56,7 @@ export async function GET(request: NextRequest) {
           episodes: [],
         },
       },
-      { status: 500 }
+      { status: error instanceof DanmakuTimeoutError ? 504 : 500 }
     );
   }
 }
