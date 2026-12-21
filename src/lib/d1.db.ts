@@ -54,6 +54,38 @@ export class D1Storage implements IStorage {
     this.adapter = new RedisHashAdapter(adapter);
   }
 
+  // @author yangxingdong 专区偏好按账号独立保存，版本条件写防止多端覆盖。
+  async syncUnder(user: string, delta: import('./types').UnderPreferences) {
+    const init = await this.db.prepare(`CREATE TABLE IF NOT EXISTS under_preferences (
+      username TEXT PRIMARY KEY, /* 登录账号 */
+      payload TEXT NOT NULL, /* 分类映射和不感兴趣标识，不含搜索历史 */
+      version INTEGER NOT NULL /* 并发更新版本 */
+    )`).run();
+    if (!init.success) throw Error('preferences unavailable');
+    await this.db.prepare(`CREATE TRIGGER IF NOT EXISTS under_preferences_cleanup AFTER DELETE ON users
+      BEGIN DELETE FROM under_preferences WHERE username = OLD.username; END`).run();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const row = await this.db.prepare('SELECT payload, version FROM under_preferences WHERE username = ?').bind(user).first<{payload:string;version:number}>();
+      const current: import('./types').UnderPreferences = row ? JSON.parse(row.payload) : { hidden: [], categories: {} };
+      if (!delta.hidden.length && !Object.keys(delta.categories).length) return current;
+      const categories = new Map(Object.entries(current.categories));
+      for (const [key,value] of Object.entries(delta.categories)) {
+        categories.delete(key);
+        categories.set(key,value);
+      }
+      const merged = {
+        hidden: Array.from(new Set([...delta.hidden,...current.hidden])).slice(0,150),
+        categories: Object.fromEntries(Array.from(categories).slice(-500)),
+      };
+      const payload = JSON.stringify(merged);
+      if (payload === row?.payload) return merged;
+      const result = await this.db.prepare(`INSERT INTO under_preferences(username,payload,version) VALUES(?,?,1)
+        ON CONFLICT(username) DO UPDATE SET payload=excluded.payload,version=under_preferences.version+1 WHERE under_preferences.version=?`).bind(user,payload,row?.version ?? 0).run();
+      if (result.success && result.meta?.changes === 1) return merged;
+    }
+    throw Error('preferences conflict');
+  }
+
   // ==================== 播放记录 ====================
 
   async getPlayRecord(

@@ -37,6 +37,17 @@ const row = {
   vod_time: '2025-01-01 08:00:00',
 };
 const original = global.fetch;
+jest.mock('@/lib/db', () => ({ db: { syncUnder: jest.fn() } }));
+test('sync uses the signed-in account and only recommendation fields', async () => {
+  const {db} = require('@/lib/db');
+  getAuthInfoFromCookie.mockReturnValue({username:'alice'});
+  getAvailableApiSites.mockResolvedValue([site]);
+  db.syncUnder.mockResolvedValue({hidden:['x'], categories:{}});
+  const res = await call({mode:'preferences',username:'bob',history:['private'],hidden:['x'],categories:{}});
+  expect(res.status).toBe(200);
+  expect(db.syncUnder).toHaveBeenCalledWith('alice',{hidden:['x'],categories:{}});
+  getAuthInfoFromCookie.mockReset();
+});
 afterEach(() => {
   global.fetch = original;
 });

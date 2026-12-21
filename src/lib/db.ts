@@ -214,6 +214,11 @@ export class DbManager {
     this.storage = getStorage();
   }
 
+  async syncUnder(username: string, delta: import('./types').UnderPreferences) {
+    if (!this.storage.syncUnder) throw new Error('Unsupported storage');
+    return this.storage.syncUnder(username, delta);
+  }
+
   // 播放记录相关方法
   async getPlayRecord(
     userName: string,

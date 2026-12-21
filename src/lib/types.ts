@@ -54,7 +54,9 @@ export interface Favorite {
 }
 
 // 存储接口
+export type UnderPreferences = { hidden: string[]; categories: Record<string, string> };
 export interface IStorage {
+  syncUnder?(username: string, delta: UnderPreferences): Promise<UnderPreferences>;
   // 播放记录相关
   getPlayRecord(userName: string, key: string): Promise<PlayRecord | null>;
   setPlayRecord(

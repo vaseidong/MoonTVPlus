@@ -37,6 +37,18 @@ export async function POST(req: NextRequest) {
   if (req.cookies.get(SPECIAL_SOURCE_COOKIE)?.value !== '1')
     return reply({}, 404);
   const body = await req.json().catch(() => null);
+  if (body?.mode === 'preferences') {
+    const {hidden,categories} = body;
+    const valid = (x:unknown) => typeof x === 'string' && x.length > 0 && x.length <= 512;
+    if (!Array.isArray(hidden) || hidden.length > 150 || !hidden.every(valid) || !categories || typeof categories !== 'object' || Array.isArray(categories) || Object.keys(categories).length > 500 || !Object.entries(categories).every(([k,v]) => valid(k) && k.includes('+') && valid(v))) return reply({},400);
+    if (!(await getAvailableApiSites(user,true)).length) return reply({},403);
+    try {
+      const { db } = await import('@/lib/db');
+      return reply(await db.syncUnder(user,{hidden,categories}));
+    } catch {
+      return reply({},503);
+    }
+  }
   if (!body || !['sources', 'latest', 'random', 'search'].includes(body.mode))
     return reply({}, 400);
   const sites = await getAvailableApiSites(user, true);
