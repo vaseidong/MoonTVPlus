@@ -54,27 +54,12 @@ export function parseSeasonFromTitle(title: string): SeasonInfo {
     },
     // Season 1, Season 01 格式
     {
-      regex: /\bSeason\s+(\d{1,2})\b/i,
+      regex: /\bSeason\s*(\d+)\b/i,
       extract: (match: RegExpMatchArray) => parseInt(match[1], 10),
     },
-    // [第一季], [第1季], [第01季] 格式（方括号包裹）
+    // 中文季号和阿拉伯数字，外层空括号由下方统一清理。
     {
-      regex: /\[第([一二三四五六七八九十\d]{1,2})季\]/,
-      extract: (match: RegExpMatchArray) => chineseNumberToInt(match[1]),
-    },
-    // 第一季, 第1季, 第01季 格式
-    {
-      regex: /第([一二三四五六七八九十\d]{1,2})季/,
-      extract: (match: RegExpMatchArray) => chineseNumberToInt(match[1]),
-    },
-    // [第一部], [第1部] 格式（方括号包裹）
-    {
-      regex: /\[第([一二三四五六七八九十\d]{1,2})部\]/,
-      extract: (match: RegExpMatchArray) => chineseNumberToInt(match[1]),
-    },
-    // 第一部, 第1部, 第01部 格式
-    {
-      regex: /第([一二三四五六七八九十\d]{1,2})部/,
+      regex: /第\s*(\d+|[一二三四五六七八九十]{1,3})\s*[季部]/,
       extract: (match: RegExpMatchArray) => chineseNumberToInt(match[1]),
     },
   ];
@@ -132,7 +117,7 @@ export function parseSeasonFromTitle(title: string): SeasonInfo {
 /**
  * 将中文数字转换为阿拉伯数字
  */
-function chineseNumberToInt(str: string): number {
+export function chineseNumberToInt(str: string): number {
   // 如果已经是数字，直接返回
   if (/^\d+$/.test(str)) {
     return parseInt(str, 10);

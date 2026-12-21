@@ -53,7 +53,9 @@ import DanmakuPanel from '@/components/DanmakuPanel';
 import EpisodeFilterSettings from '@/components/EpisodeFilterSettings';
 import EpisodeTitleCorrectDialog from '@/components/EpisodeTitleCorrectDialog';
 import ProxyImage from '@/components/ProxyImage';
+import VarietyList from '@/components/VarietyList';
 import { useLongPress } from '@/hooks/useLongPress';
+import type { VarietyGroup, VarietyRow } from '@/lib/variety';
 
 /** 选集按钮上显示的短标签（数字等）；全名仍保留在 originalTitle 供长按查看 */
 function getEpisodeDisplayLabel(
@@ -275,6 +277,9 @@ interface EpisodeSelectorProps {
   episodes_titles: string[];
   /** 弹幕/TMDB 提供的分集名称（按 episodeNumber-1 索引）；存在时选集以列表形式展示 */
   richEpisodeNames?: (string | undefined)[];
+  variety?: VarietyRow[] | null;
+  varietyGroup?: VarietyGroup;
+  onVarietyGroup?: (group: VarietyGroup) => void;
   /** 每页显示多少集，默认 50 */
   episodesPerPage?: number;
   /** 当前选中的集数（1 开始） */
@@ -329,6 +334,9 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
   totalEpisodes,
   episodes_titles,
   richEpisodeNames,
+  variety,
+  varietyGroup = '全部',
+  onVarietyGroup,
   episodesPerPage = 50,
   value = 1,
   onChange,
@@ -542,6 +550,10 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
     videoInfoMapRef.current = videoInfoMap;
   }, [videoInfoMap]);
 
+  const watchedLine = variety ? availableSources.find(
+    source => source.source === currentSource && source.id === currentId
+  )?.activeLine || '' : null;
+
   useEffect(() => {
     if (
       typeof window === 'undefined' ||
@@ -558,7 +570,8 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
     try {
       const records = getCachedPlayRecordsSnapshot();
       const record = records[generateStorageKey(currentSource, currentId)];
-      if (record && record.index > 0 && record.play_time > 1) {
+      if (record && record.index > 0 && record.play_time > 1 &&
+          (watchedLine === null || (record.line || '') === watchedLine)) {
         watched.add(record.index);
       }
     } catch (error) {
@@ -583,7 +596,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
     }
 
     setWatchedEpisodes(watched);
-  }, [currentSource, currentId, episodeProgressContentKey, totalEpisodes, value]);
+  }, [currentSource, currentId, episodeProgressContentKey, totalEpisodes, value, watchedLine]);
 
   // 主要的 tab 状态：'danmaku' | 'episodes' | 'sources'
   // 默认显示选集选项卡，但如果是房员则显示弹幕
@@ -660,11 +673,11 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
       }
 
       // 获取集数标题
-      const title = episodes_titles?.[episodeNumber - 1];
+      const title = variety?.[episodeNumber - 1]?.title || episodes_titles?.[episodeNumber - 1];
       if (!title) return false;
       return isEpisodeHiddenByFilter(title, episodeFilterConfig);
     },
-    [episodeFilterConfig, episodes_titles]
+    [episodeFilterConfig, episodes_titles, variety]
   );
 
   // 根据 descending 状态计算实际显示的分页索引
@@ -1544,8 +1557,20 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
         </div>
       )}
 
-      {/* 选集 Tab 内容 */}
-      {activeTab === 'episodes' && (
+      {/* 综艺按完整目录筛选，不按页截断或用外部分集名覆盖。 */}
+      {activeTab === 'episodes' && variety && onVarietyGroup && (
+        <VarietyList
+          rows={variety}
+          group={varietyGroup}
+          changeGroup={onVarietyGroup}
+          active={value - 1}
+          watched={watchedEpisodes}
+          hidden={isEpisodeFiltered}
+          select={handleEpisodeClick}
+          settings={() => setShowFilterSettings(true)}
+        />
+      )}
+      {activeTab === 'episodes' && !(variety && onVarietyGroup) && (
         <>
           {/* 分类标签 */}
           <div className='relative z-30 flex items-center gap-4 mb-4 border-b border-gray-300 dark:border-gray-700 -mx-6 px-6 flex-shrink-0'>

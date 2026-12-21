@@ -107,6 +107,13 @@ import {
   setRecommendationCache,
 } from '@/lib/recommendations/cache';
 import { getIndexedDBVideoPlaybackUrl } from '@/lib/indexeddb-video-cache';
+import { parseSeasonFromTitle } from '@/lib/season-parser';
+import type { VarietyGroup } from '@/lib/variety';
+import {
+  isVariety, matchVariety, sameSeasonTitle, stepEpisode, varietyProgressKey,
+  varietyRecordIndex, varietyRows,
+} from '@/lib/variety';
+import { VarietyPicker, type VarietyPrompt } from '@/components/VarietyList';
 import {
   convertSubtitleFileToVttObjectUrl,
   CUSTOM_SUBTITLE_ACCEPT,
@@ -949,10 +956,23 @@ function PlayPageClient() {
     searchParams.get('year') || ''
   );
 
+  // 综艺目录由片源决定；不要把外部标题按数组位置覆盖到回顾、正片和加更上。
+  const variety = useMemo(() => detail && !isDirectPlay && isVariety(detail)
+    ? varietyRows(detail) : null, [detail, isDirectPlay]);
+  const [varietyGroup, setVarietyGroup] = useState<VarietyGroup>('全部');
+  const [varietyPrompt, setVarietyPrompt] = useState<VarietyPrompt | null>(null);
+  const varietySwitchPending = useRef(false);
+  // 换地址时旧媒体仍可能触发 pause/timeupdate，不能把它的时间保存到新条目。
+  const varietyMediaPending = useRef(false);
+  const varietyNav = useRef({ variety, group: varietyGroup });
+  useEffect(() => {
+    varietyNav.current = { variety, group: varietyGroup };
+  }, [variety, varietyGroup]);
+
   // 全局开关或「本剧集被禁用」任一命中即禁用集数标题获取；
   // 矫正配置按标题（与传给 EpisodeSelector 的 videoTitle 一致）读取，随标题变化与矫正事件同步
   const episodeTitleFetchDisabled =
-    globalTitleFetchDisabled || !!titleCorrection.disabled;
+    !!variety || globalTitleFetchDisabled || !!titleCorrection.disabled;
   useEffect(() => {
     const key = searchTitle || videoTitle;
     const sync = () => setTitleCorrection(getEpisodeTitleCorrection(key));
@@ -961,24 +981,19 @@ function PlayPageClient() {
     return () =>
       window.removeEventListener(EPISODE_TITLE_CORRECTION_EVENT, sync);
   }, [searchTitle, videoTitle]);
-  const episodeProgressContentKey = useMemo(
-    () =>
-      buildEpisodeProgressContentKey({
-        doubanId: videoDoubanId || detail?.douban_id,
-        tmdbId: detail?.tmdb_id,
-        title: initialEpisodeProgressTitle,
-        year: initialEpisodeProgressYear,
-        searchType,
-      }),
-    [
-      detail?.douban_id,
-      detail?.tmdb_id,
-      initialEpisodeProgressTitle,
-      initialEpisodeProgressYear,
+  // 单集进度按数组下标保存。综艺的下标只能在本源、本线路内复用。
+  const progressKeyFor = useCallback((item: SearchResult | null, doubanId?: number) =>
+    varietyProgressKey(item) ?? buildEpisodeProgressContentKey({
+      doubanId: doubanId || item?.douban_id,
+      tmdbId: item?.tmdb_id,
+      title: initialEpisodeProgressTitle,
+      year: initialEpisodeProgressYear,
       searchType,
-      videoDoubanId,
-    ]
-  );
+    }), [initialEpisodeProgressTitle, initialEpisodeProgressYear, searchType]);
+  const episodeProgressContentKey = useMemo(() => progressKeyFor(detail, videoDoubanId),
+    [detail, videoDoubanId, progressKeyFor]);
+  const progressKeyRef = useRef(episodeProgressContentKey);
+  useEffect(() => { progressKeyRef.current = episodeProgressContentKey; }, [episodeProgressContentKey]);
 
   // 是否需要优选
   const [needPrefer, setNeedPrefer] = useState(
@@ -998,19 +1013,19 @@ function PlayPageClient() {
     return 0;
   });
 
-  // 监听 URL 参数变化，更新集数索引（用于房员跟随换集）
+  // 显式选集链接或房主换集只在 URL 变化时生效；换源时旧下标不得反向覆盖新目录。
   useEffect(() => {
-    const episodeParam = searchParams.get('episode');
-    if (episodeParam) {
-      const episode = parseInt(episodeParam, 10);
-      const newIndex = episode > 0 ? episode - 1 : 0;
-      console.log('[PlayPage] Checking episode from URL:', { urlEpisode: episode, currentIndex: currentEpisodeIndex, newIndex });
-      if (newIndex !== currentEpisodeIndex) {
-        console.log('[PlayPage] URL episode changed, updating index to:', newIndex);
-        setCurrentEpisodeIndex(newIndex);
-      }
+    if (loading || !detail || varietySwitchPending.current) return;
+    const episode = Number(searchParams.get('episode'));
+    if (!Number.isInteger(episode) || episode < 1 || episode > detail.episodes.length) return;
+    const urlSource = normalizeNetdiskSource(searchParams.get('source'));
+    const urlId = searchParams.get('id');
+    if ((urlSource && urlSource !== detail.source) || (urlId && urlId !== detail.id)) return;
+    if (episode - 1 !== currentEpisodeIndexRef.current) {
+      resumeTimeRef.current = null;
+      setCurrentEpisodeIndex(episode - 1);
     }
-  }, [searchParams, currentEpisodeIndex]);
+  }, [searchParams, loading, detail]);
 
   // 监听集数变化，移除已显示的跳转按钮
   useEffect(() => {
@@ -1795,16 +1810,9 @@ function PlayPageClient() {
         }
 
         // 季度：优先手动指定，否则从标题解析，缺省第 1 季
-        let seasonNumber = seasonOverride;
-        if (!seasonNumber || seasonNumber < 1) {
-          const seasonMatch =
-            videoTitle?.match(/第\s*(\d+)\s*[季部]/) ||
-            videoTitle?.match(/[Ss]eason\s*(\d+)/) ||
-            videoTitle?.match(/\bS(\d+)\b/);
-          const parsedSeason = seasonMatch ? parseInt(seasonMatch[1], 10) : NaN;
-          seasonNumber =
-            Number.isNaN(parsedSeason) || parsedSeason < 1 ? 1 : parsedSeason;
-        }
+        const seasonNumber = seasonOverride && seasonOverride > 0
+          ? seasonOverride
+          : parseSeasonFromTitle(videoTitle).seasonNumber || 1;
 
         // 指纹含 id + 季，避免重复拉取；手动改季时可重新拉取
         const fingerprint = `${tmdbIdStr}#s${seasonNumber}`;
@@ -2226,13 +2234,11 @@ function PlayPageClient() {
     return [];
   }, [preferTmdbNames, danmakuRichNames, tmdbRichNames]);
   const directEpisodeLabel = detail?.episodes_titles?.[currentEpisodeIndex] || '直链';
-  const shouldShowEpisodeLabel = totalEpisodes > 1 || isDirectPlay;
+  const shouldShowEpisodeLabel = totalEpisodes > 1 || isDirectPlay || !!variety;
   const episodeLabel = isDirectPlay
     ? directEpisodeLabel
-    : detail?.episodes_titles?.[currentEpisodeIndex] || `第 ${currentEpisodeIndex + 1} 集`;
-  const playerEpisodeLabel = isDirectPlay
-    ? directEpisodeLabel
-    : `第${currentEpisodeIndex + 1}集`;
+    : variety?.[currentEpisodeIndex]?.title || detail?.episodes_titles?.[currentEpisodeIndex] || `第 ${currentEpisodeIndex + 1} 集`;
+  const playerEpisodeLabel = isDirectPlay || variety ? episodeLabel : `第${currentEpisodeIndex + 1}集`;
 
   const loadSavedPlaybackRate = () => {
     if (typeof window === 'undefined') {
@@ -5622,14 +5628,20 @@ function PlayPageClient() {
     }
   };
 
-  // 线路选定就写记录，不等媒体开始播放；缓冲/解析失败也不会丢掉线路选择。
-  const persistTVBoxPlaybackLine = async (selected: SearchResult, episodeIndex: number) => {
+  // 线路选定就写记录。手选明确传 0；初次加载先核对旧记录所属的线路。
+  const persistTVBoxPlaybackLine = async (
+    selected: SearchResult, episodeIndex: number, switchedTime?: number
+  ) => {
     const line = getActiveTVBoxBridgeLine(selected)?.name;
     if (!line) return;
     try {
       const records = await getAllPlayRecords();
       const existing = records[generateStorageKey(selected.source, selected.id)];
-      const sameEpisode = existing?.index === episodeIndex + 1;
+      const sameEpisode = existing && (isVariety(selected)
+        ? varietyRecordIndex(selected, existing) === episodeIndex
+        : existing.index === episodeIndex + 1);
+      // 自动优选到无法对应的线路时，保留原记录，等用户真正开始播放后再更新。
+      if (existing && isVariety(selected) && !sameEpisode && switchedTime === undefined) return;
       await savePlayRecord(selected.source, selected.id, {
         ...existing,
         title: selected.title || videoTitleRef.current,
@@ -5638,8 +5650,8 @@ function PlayPageClient() {
         cover: selected.poster || '',
         index: episodeIndex + 1,
         total_episodes: selected.episodes.length,
-        play_time: sameEpisode ? existing.play_time : 0,
-        total_time: sameEpisode ? existing.total_time : 0,
+        play_time: switchedTime ?? (sameEpisode ? existing.play_time : 0),
+        total_time: switchedTime === 0 ? 0 : sameEpisode ? existing.total_time : 0,
         save_time: Date.now(),
         search_title: searchTitle,
         line,
@@ -5871,8 +5883,9 @@ function PlayPageClient() {
     const filterSourcesForCurrentVideo = (items: SearchResult[]): SearchResult[] => {
       return items.filter(
         (result: SearchResult) =>
-          normalizeTitle(result.title).toLowerCase() ===
-          normalizeTitle(videoTitleRef.current).toLowerCase() &&
+          (isVariety(result) || isVariety(detailRef.current)
+            ? sameSeasonTitle(result.title, videoTitleRef.current)
+            : normalizeTitle(result.title).toLowerCase() === normalizeTitle(videoTitleRef.current).toLowerCase()) &&
           (videoYearRef.current
             ? result.year.toLowerCase() === videoYearRef.current.toLowerCase() ||
               !result.year ||
@@ -6303,77 +6316,21 @@ function PlayPageClient() {
 
       // 加载播放记录
       try {
-        const detailEpisodeProgressContentKey = buildEpisodeProgressContentKey({
-          doubanId: detailData.douban_id,
-          tmdbId: detailData.tmdb_id,
-          title: initialEpisodeProgressTitle,
-          year: initialEpisodeProgressYear,
-          searchType,
-        });
+        const detailEpisodeProgressContentKey = progressKeyFor(detailData);
         const allRecords = await getAllPlayRecords();
         const key = generateStorageKey(detailData.source, detailData.id);
         const record = allRecords[key];
-
-        // 确定初始集数索引
-        let initialIndex = 0;
-        let shouldResumeTime = false;
-
-        if (record) {
-          // 有播放记录
-          const recordIndex = record.index - 1;
-          const recordTime = record.play_time;
-
-          // 如果有initialEpisodeIndex（用户从文件点击进入）
-          if (detailData.initialEpisodeIndex !== undefined) {
-            // 如果播放记录的集数和点击的文件集数一致，则使用播放记录的时间
-            if (recordIndex === detailData.initialEpisodeIndex) {
-              initialIndex = recordIndex;
-              shouldResumeTime = true;
-              resumeTimeRef.current = recordTime;
-              console.log('[Play] 播放记录集数与点击文件一致，恢复播放进度:', recordTime);
-            } else {
-              // 否则使用点击的文件集数，从头开始播放
-              initialIndex = detailData.initialEpisodeIndex;
-              const localEpisodeTime = loadLocalEpisodeProgress(
-                detailEpisodeProgressContentKey,
-                initialIndex
-              );
-              resumeTimeRef.current = localEpisodeTime;
-              console.log('[Play] 使用点击的文件集数:', initialIndex);
-            }
-          } else {
-            // 没有initialEpisodeIndex，使用播放记录
-            initialIndex = recordIndex;
-            shouldResumeTime = true;
-            resumeTimeRef.current = recordTime;
-            console.log('[Play] 使用播放记录集数:', initialIndex);
-          }
-        } else {
-          // 没有播放记录
-          if (detailData.initialEpisodeIndex !== undefined) {
-            // 使用点击的文件集数
-            initialIndex = detailData.initialEpisodeIndex;
-            resumeTimeRef.current = loadLocalEpisodeProgress(
-              detailEpisodeProgressContentKey,
-              initialIndex
-            );
-            console.log('[Play] 没有播放记录，使用点击的文件集数:', initialIndex);
-          } else {
-            // 默认从第0集开始
-            initialIndex = 0;
-            resumeTimeRef.current = loadLocalEpisodeProgress(
-              detailEpisodeProgressContentKey,
-              initialIndex
-            );
-            console.log('[Play] 没有播放记录，从第0集开始');
-          }
-        }
-
-        // 更新当前选集索引
-        if (initialIndex < detailData.episodes.length && initialIndex >= 0) {
-          setCurrentEpisodeIndex(initialIndex);
-          currentEpisodeIndexRef.current = initialIndex;
-        }
+        const recordIndex = !record ? null : isVariety(detailData)
+          ? varietyRecordIndex(detailData, record) : record.index - 1;
+        const requestedIndex = Number(newUrl.searchParams.get('episode')) - 1;
+        const valid = (index: number) => Number.isInteger(index) && index >= 0 && index < detailData.episodes.length;
+        // 显式链接/文件优先；记录只能恢复对应那一条的秒数，越界时不能带到第 1 条。
+        const candidate = valid(requestedIndex) ? requestedIndex : detailData.initialEpisodeIndex ?? recordIndex ?? 0;
+        const initialIndex = valid(candidate) ? candidate : 0;
+        setCurrentEpisodeIndex(initialIndex);
+        currentEpisodeIndexRef.current = initialIndex;
+        resumeTimeRef.current = record && recordIndex === initialIndex
+          ? record.play_time : loadLocalEpisodeProgress(detailEpisodeProgressContentKey, initialIndex);
       } catch (err) {
         console.error('读取播放记录失败:', err);
       }
@@ -6532,9 +6489,23 @@ function PlayPageClient() {
     }
 
     return loadLocalEpisodeProgress(
-      episodeProgressContentKey,
+      progressKeyRef.current,
       episodeIndex
     );
+  };
+
+  // @author yangxingdong 先确认新目录条目，再改地址、进度和跳过配置。取消不切源。
+  const chooseVarietyEpisode = async (from: SearchResult, index: number, target: SearchResult) => {
+    const match = matchVariety(from, index, target);
+    if (match !== null) return { index: match, resume: true };
+    const selected = await new Promise<number | null>((resolve) => {
+      setVarietyPrompt({
+        target,
+        original: from.episodes_titles?.[index] || `片源第 ${index + 1} 条`,
+        finish: (value) => { setVarietyPrompt(null); resolve(value); },
+      });
+    });
+    return selected === null ? null : { index: selected, resume: false };
   };
 
   // 处理换源
@@ -6544,25 +6515,26 @@ function PlayPageClient() {
     newTitle: string,
     newLine?: string
   ) => {
-    try {
-      // 标记正在换源，防止 title 变化触发页面刷新
+    if (varietySwitchPending.current) return;
+    const from = detailRef.current;
+    const previousEpisodeIndex = currentEpisodeIndexRef.current;
+    let newDetail = availableSources.find(
+      (source) => source.source === newSource && source.id === newId
+    );
+    const beginSwitch = () => {
       isSourceChangingRef.current = true;
-
-      // 显示换源加载状态
       setVideoLoadingStage('sourceChanging');
       setIsVideoLoading(true);
       setVideoError(null);
       videoErrorRetryRef.current = null;
       setCorsFailedUrl(null);
       proxyAttemptedRef.current = false;
-
-      // 记录当前播放进度（仅在同一集数切换时恢复）
-      const currentPlayTime = artPlayerRef.current?.currentTime || 0;
-      console.log('换源前当前播放时间:', currentPlayTime);
-
-      let newDetail: SearchResult | undefined = availableSources.find(
-        (source) => source.source === newSource && source.id === newId
-      );
+    };
+    try {
+      // 等手选确认再清空旧播放器状态；取消时保留旧源和进度。
+      const deferSwitch = isVariety(from) || isVariety(newDetail);
+      if (deferSwitch) varietySwitchPending.current = true;
+      else beginSwitch();
       if (!newDetail) {
         throw new Error('未找到匹配结果');
       }
@@ -6617,32 +6589,33 @@ function PlayPageClient() {
         throw new Error('该播放源没有可播放的剧集');
       }
 
-      // 详情有效后再迁移配置，失败时保留当前源的播放状态。
-      if (currentSourceRef.current && currentIdRef.current) {
-        try {
-          await deleteSkipConfig(
-            currentSourceRef.current,
-            currentIdRef.current
-          );
-          await saveSkipConfig(newSource, newId, skipConfigRef.current);
-        } catch (err) {
-          console.error('清除跳过片头片尾配置失败:', err);
-        }
+      const varietySwitch = !!from && (isVariety(from) || isVariety(newDetail));
+      let targetIndex = previousEpisodeIndex < newDetail.episodes.length ? previousEpisodeIndex : 0;
+      let isSameEpisodeSwitch = targetIndex === previousEpisodeIndex;
+      if (varietySwitch && from) {
+        varietySwitchPending.current = true;
+        const choice = await chooseVarietyEpisode(from, previousEpisodeIndex, newDetail);
+        if (!choice || currentEpisodeIndexRef.current !== previousEpisodeIndex ||
+            currentSourceRef.current !== from.source || currentIdRef.current !== from.id ||
+            playSyncRef.current?.shouldDisableControls) return;
+        targetIndex = choice.index;
+        isSameEpisodeSwitch = choice.resume;
+        saveCurrentEpisodeLocalProgressOnly();
       }
-
-      const newEpisodeProgressContentKey = buildEpisodeProgressContentKey({
-        doubanId: newDetail.douban_id,
-        tmdbId: newDetail.tmdb_id,
-        title: initialEpisodeProgressTitle,
-        year: initialEpisodeProgressYear,
-        searchType,
-      });
-
-      // 尝试跳转到当前正在播放的集数
-      const previousEpisodeIndex = currentEpisodeIndexRef.current;
+      if (deferSwitch) beginSwitch();
+      const currentPlayTime = artPlayerRef.current?.currentTime || 0;
       const previousSource = currentSourceRef.current;
       const previousId = currentIdRef.current;
-      let targetIndex = previousEpisodeIndex;
+      const newEpisodeProgressContentKey = progressKeyFor(newDetail);
+      // 同源切线路不用迁移跳过配置。取消手选时不会执行到这里。
+      if (previousSource && previousId && (previousSource !== newSource || previousId !== newId)) {
+        try {
+          await saveSkipConfig(newSource, newId, skipConfigRef.current);
+          await deleteSkipConfig(previousSource, previousId);
+        } catch (err) {
+          console.error('迁移跳过片头片尾配置失败:', err);
+        }
+      }
 
       // 如果新源的集数跟旧源的集数不一致，清除当前剧集的所有弹幕缓存
       const oldEpisodeCount = detail?.episodes?.length || 0;
@@ -6655,19 +6628,9 @@ function PlayPageClient() {
         });
       }
 
-      // 如果当前集数超出新源的范围，则跳转到第一集
-      if (!newDetail.episodes || targetIndex >= newDetail.episodes.length) {
-        targetIndex = 0;
-      }
-
-      const isSameEpisodeSwitch = targetIndex === previousEpisodeIndex;
       const resumeTime = isSameEpisodeSwitch
         ? await getSourceSwitchResumeTime(previousEpisodeIndex, currentPlayTime)
-        : loadLocalEpisodeProgress(
-            newEpisodeProgressContentKey,
-            targetIndex
-          );
-      resumeTimeRef.current = resumeTime;
+        : varietySwitch ? null : loadLocalEpisodeProgress(newEpisodeProgressContentKey, targetIndex);
 
       // 更新URL参数（不刷新页面）
       const newUrl = new URL(window.location.href);
@@ -6681,7 +6644,6 @@ function PlayPageClient() {
       } else {
         newUrl.searchParams.delete('line');
       }
-      window.history.replaceState({}, '', newUrl.toString());
 
       // 如果是小雅源，检查并应用纠错信息
       let finalTitle = newDetail.title || newTitle;
@@ -6706,21 +6668,13 @@ function PlayPageClient() {
         }
       }
 
-      setVideoTitle(finalTitle);
-      setVideoYear(newDetail.year);
-      setVideoCover(finalCover);
-      setCorrectedDesc(finalDesc);
-      setVideoDoubanId(newDetail.douban_id || 0);
-
       if (isSameEpisodeSwitch && resumeTime && resumeTime > 1) {
         const currentDuration = artPlayerRef.current?.duration || 0;
-        saveLocalEpisodeProgress(
-          newEpisodeProgressContentKey,
-          targetIndex,
-          resumeTime,
-          currentDuration
-        );
-
+        try {
+          saveLocalEpisodeProgress(newEpisodeProgressContentKey, targetIndex, resumeTime, currentDuration);
+        } catch (error) {
+          console.warn('[Play] 保存换源进度失败:', error);
+        }
         try {
           const migratedRecord = {
             title: finalTitle,
@@ -6753,7 +6707,22 @@ function PlayPageClient() {
         }
       }
 
-      // newSource 已经是完整格式
+      // 在所有异步步骤结束后一次提交，旧视频的 canplay 不能消费目标进度。
+      resumeTimeRef.current = resumeTime;
+      if (varietySwitch) {
+        if (!isSameEpisodeSwitch) setVarietyGroup('全部');
+        suppressPlayRecordJumpOnNextEpisodeChangeRef.current = true;
+        playRecordJumpInitialCheckRef.current = false;
+        lastSavedPlayRecordKeyRef.current = null;
+        varietyMediaPending.current = true;
+      }
+      if (newUrl.searchParams.has('episode')) newUrl.searchParams.set('episode', String(targetIndex + 1));
+      window.history.replaceState({}, '', newUrl.toString());
+      setVideoTitle(finalTitle);
+      setVideoYear(newDetail.year);
+      setVideoCover(finalCover);
+      setCorrectedDesc(finalDesc);
+      setVideoDoubanId(newDetail.douban_id || 0);
       setCurrentSource(newSource);
       setCurrentId(newId);
       setDetail(newDetail);
@@ -6775,7 +6744,10 @@ function PlayPageClient() {
             : item
         )
       );
-      await persistTVBoxPlaybackLine(newDetail, targetIndex);
+      // 可靠匹配时迁移记录已包含线路，手选则明确从 0 播放，不迁移旧源记录。
+      if (!varietySwitch || !resumeTime || resumeTime <= 1) {
+        await persistTVBoxPlaybackLine(newDetail, targetIndex, varietySwitch ? 0 : undefined);
+      }
     } catch (err) {
       // 换源失败只影响播放器；保留详情、URL 和换源面板，并重试失败的目标源。
       isSourceChangingRef.current = false;
@@ -6783,6 +6755,8 @@ function PlayPageClient() {
         handleSourceChange(newSource, newId, newTitle, newLine);
       setIsVideoLoading(false);
       setVideoError(err instanceof Error ? err.message : '换源失败');
+    } finally {
+      varietySwitchPending.current = false;
     }
   };
 
@@ -6797,7 +6771,13 @@ function PlayPageClient() {
     id: string,
     line: string
   ) => {
-    if (!isTVBoxBridgeSource(source)) return;
+    if (!isTVBoxBridgeSource(source) || varietySwitchPending.current) return;
+    const current = detailRef.current;
+    if (current && isVariety(current)) {
+      if (current.activeLine === line && current.source === source && current.id === id) return;
+      // 综艺同源线路也可能混排。与换源共用最终目录匹配、手选、进度隔离。
+      return handleSourceChange(source, id, current.title, line);
+    }
 
     videoErrorRetryRef.current = null;
     setVideoError(null);
@@ -6862,7 +6842,7 @@ function PlayPageClient() {
         targetIndex === currentEpisodeIndexRef.current && currentPlayTime > 1
           ? currentPlayTime
           : loadLocalEpisodeProgress(
-              episodeProgressContentKey,
+              progressKeyRef.current,
               targetIndex
             );
 
@@ -6954,7 +6934,7 @@ function PlayPageClient() {
 
     try {
       saveLocalEpisodeProgress(
-        episodeProgressContentKey,
+        progressKeyRef.current,
         currentEpisodeIndexRef.current,
         currentTime,
         duration
@@ -6973,7 +6953,7 @@ function PlayPageClient() {
     // 切集路径只读取本地单集进度，避免阻塞式读取全局播放记录/远端数据库。
     // 首次进入页面的全局播放记录恢复逻辑保持不变。
     resumeTimeRef.current = loadLocalEpisodeProgress(
-      episodeProgressContentKey,
+      progressKeyRef.current,
       targetEpisodeIndex
     );
   };
@@ -6998,64 +6978,51 @@ function PlayPageClient() {
 
   // 处理集数切换
   const handleEpisodeChange = async (episodeNumber: number) => {
-    if (episodeNumber < 0 || episodeNumber >= totalEpisodes) {
-      return;
-    }
-
-    if (episodeNumber === currentEpisodeIndexRef.current) {
-      return;
-    }
+    if (varietySwitchPending.current || playSyncRef.current?.shouldDisableControls ||
+        !Number.isInteger(episodeNumber) || episodeNumber < 0 ||
+        episodeNumber >= (detailRef.current?.episodes.length ?? 0) ||
+        episodeNumber === currentEpisodeIndexRef.current) return;
 
     prepareEpisodeSwitch();
     primeEpisodeResumeState(episodeNumber);
+    if (varietyNav.current.variety) varietyMediaPending.current = true;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('episode')) {
+      url.searchParams.set('episode', String(episodeNumber + 1));
+      window.history.replaceState({}, '', url.toString());
+    }
     setCurrentEpisodeIndex(episodeNumber);
   };
 
-  const handlePreviousEpisode = async () => {
+  // 键盘、播放器、自动连播和预加载都读最新分类与屏蔽规则。
+  const adjacentEpisode = (direction: 1 | -1) => {
     const d = detailRef.current;
-    const idx = currentEpisodeIndexRef.current;
-    if (d && d.episodes && idx > 0) {
-      const targetIndex = idx - 1;
-      prepareEpisodeSwitch();
-      primeEpisodeResumeState(targetIndex);
-      setCurrentEpisodeIndex(targetIndex);
+    const index = currentEpisodeIndexRef.current;
+    if (!d?.episodes?.length) return -1;
+    const hidden = (title: string) => isEpisodeHiddenByFilter(title, episodeFilterConfigRef.current);
+    const nav = varietyNav.current;
+    if (nav.variety) return stepEpisode(nav.variety, index, direction, nav.group, hidden);
+    if (direction === -1) return index - 1;
+    for (let i = index + 1; i < d.episodes.length; i++) {
+      const title = d.episodes_titles?.[i];
+      if (!title || !hidden(title)) return i;
     }
+    return -1;
   };
 
-  // 检查集数是否被过滤
-  const isEpisodeFilteredByTitle = (title: string): boolean => {
-    return isEpisodeHiddenByFilter(title, episodeFilterConfigRef.current);
-  };
-
-  const handleNextEpisode = async () => {
-    const d = detailRef.current;
-    const idx = currentEpisodeIndexRef.current;
-
-    if (!d || !d.episodes || idx >= d.episodes.length - 1) {
-      return;
-    }
-
-    // 查找下一个未被过滤的集数
-    let nextIdx = idx + 1;
-    while (nextIdx < d.episodes.length) {
-      const episodeTitle = d.episodes_titles?.[nextIdx];
-      const isFiltered = episodeTitle && isEpisodeFilteredByTitle(episodeTitle);
-
-      if (!isFiltered) {
-        prepareEpisodeSwitch();
-        primeEpisodeResumeState(nextIdx);
-        setCurrentEpisodeIndex(nextIdx);
-        return;
-      }
-      nextIdx++;
-    }
-
-    // 所有后续集数都被屏蔽
-    if (artPlayerRef.current) {
-      artPlayerRef.current.notice.show = '后续集数均已屏蔽';
-      artPlayerRef.current.pause();
+  const stepPlayback = (direction: 1 | -1) => {
+    if (playSyncRef.current?.shouldDisableControls || varietySwitchPending.current) return;
+    const target = adjacentEpisode(direction);
+    if (target >= 0) {
+      void handleEpisodeChange(target);
+    } else if (artPlayerRef.current) {
+      artPlayerRef.current.notice.show = varietyNav.current.variety
+        ? `当前分类没有${direction === 1 ? '下一' : '上一'}条了`
+        : direction === 1 ? '没有可播放的下一集' : '已经是第一集';
     }
   };
+  const handlePreviousEpisode = () => stepPlayback(-1);
+  const handleNextEpisode = () => stepPlayback(1);
 
   // ---------------------------------------------------------------------------
   // 弹幕处理函数
@@ -7349,17 +7316,12 @@ function PlayPageClient() {
         return;
       }
 
-      const currentIdx = currentEpisodeIndexRef.current;
-      const nextEpisodeIndex = currentIdx + 1;
-
-      // 1. 检查是否有下一集
-      const episodes = detailRef.current?.episodes;
-      if (!episodes || nextEpisodeIndex >= episodes.length) {
-        return;
-      }
+      const nextEpisodeIndex = adjacentEpisode(1);
+      if (nextEpisodeIndex < 0) return;
+      const cacheTitle = varietyProgressKey(detailRef.current) ?? title;
 
       // 2. 检查缓存是否已存在
-      const cachedData = await getDanmakuFromCache(title, nextEpisodeIndex);
+      const cachedData = await getDanmakuFromCache(cacheTitle, nextEpisodeIndex);
       if (cachedData && cachedData.comments.length > 0) {
         return;
       }
@@ -7824,6 +7786,7 @@ function PlayPageClient() {
   // 保存播放进度
   const saveCurrentPlayProgress = async () => {
     if (
+      varietyMediaPending.current ||
       !artPlayerRef.current ||
       !currentSourceRef.current ||
       !currentIdRef.current ||
@@ -7853,7 +7816,7 @@ function PlayPageClient() {
 
     try {
       saveLocalEpisodeProgress(
-        episodeProgressContentKey,
+        progressKeyRef.current,
         currentEpisodeIndexRef.current,
         currentTime,
         duration
@@ -10574,6 +10537,7 @@ function PlayPageClient() {
 
         // 监听视频可播放事件，这时恢复播放进度更可靠
         artPlayerRef.current.on('video:canplay', () => {
+          varietyMediaPending.current = false;
           let restoredResumeTime = false;
 
           // 若存在需要恢复的播放进度，则跳转
@@ -10984,32 +10948,14 @@ function PlayPageClient() {
             return;
           }
 
-          const d = detailRef.current;
-          const idx = currentEpisodeIndexRef.current;
-
-          if (!d || !d.episodes || idx >= d.episodes.length - 1) {
-            return;
-          }
-
-          // 查找下一个未被过滤的集数
-          let nextIdx = idx + 1;
-          while (nextIdx < d.episodes.length) {
-            const episodeTitle = d.episodes_titles?.[nextIdx];
-            const isFiltered = episodeTitle && isEpisodeFilteredByTitle(episodeTitle);
-
-            if (!isFiltered) {
-              setTimeout(() => {
-                setCurrentEpisodeIndex(nextIdx);
-              }, 1000);
-              return;
+          if (varietySwitchPending.current || adjacentEpisode(1) < 0) return;
+          // 延时期间可能已手动切集、换源、暂停或更换分类；不要让旧的 ended 覆盖用户选择。
+          const request = videoUrlRequestSeqRef.current;
+          schedulePlayerTimeout(() => {
+            if (request === videoUrlRequestSeqRef.current && artPlayerRef.current?.video?.ended) {
+              handleNextEpisode();
             }
-            nextIdx++;
-          }
-
-          // 所有后续集数都被屏蔽
-          if (artPlayerRef.current) {
-            artPlayerRef.current.notice.show = '后续集数均已屏蔽，已自动停止';
-          }
+          }, 1000);
         });
 
         artPlayerRef.current.on('video:timeupdate', () => {
@@ -11039,15 +10985,9 @@ function PlayPageClient() {
               nextEpisodePreCacheTriggeredRef.current = true;
 
               // 获取下一集信息
-              const currentIdx = currentEpisodeIndexRef.current;
-              const episodes = detailRef.current?.episodes;
-
-              if (!episodes || currentIdx >= episodes.length - 1) {
-                return;
-              }
-
-              const nextEpisodeIndex = currentIdx + 1;
-              const nextEpisodeUrl = episodes[nextEpisodeIndex];
+              const nextEpisodeIndex = adjacentEpisode(1);
+              if (nextEpisodeIndex < 0) return;
+              const nextEpisodeUrl = detailRef.current?.episodes[nextEpisodeIndex];
 
               if (!nextEpisodeUrl) {
                 return;
@@ -12469,7 +12409,10 @@ function PlayPageClient() {
               <EpisodeSelector
                 totalEpisodes={totalEpisodes}
                 episodes_titles={detail?.episodes_titles || []}
-                richEpisodeNames={richEpisodeNames}
+                richEpisodeNames={variety ? undefined : richEpisodeNames}
+                variety={variety}
+                varietyGroup={varietyGroup}
+                onVarietyGroup={setVarietyGroup}
                 value={currentEpisodeIndex + 1}
                 onChange={playSync.shouldDisableControls ? () => { /* disabled */ } : handleEpisodeChange}
                 onSourceChange={playSync.shouldDisableControls ? () => { /* disabled */ } : handleSourceChange}
@@ -12834,6 +12777,7 @@ function PlayPageClient() {
       </div>
 
       {/* Toast通知 */}
+      {varietyPrompt && <VarietyPicker {...varietyPrompt} />}
       {toast && <Toast {...toast} />}
 
       <input
