@@ -63,6 +63,47 @@ test('同季其他片源明示日期与期号时按分段匹配，不按顺序�
   expect(mapped(0, catalog([halves[0], '第2期：返程 2026-10-10期']), video(['第20261010期上']))).toBeNull();
 });
 
+test('片名与副标题包裹的期号只匹配正片，不把描述中的版本、其他分段当正片', () => {
+  const v = video(['20261211第1期上', '20261212第1期下', '第1期课间游戏']);
+  const d = catalog(['第1期上：课间游戏', '【qq】 旅行 第四季 第1期（下） 返程',
+    '第1期上：展演版', '第1期上：喜脑王', '【qq】 第1期上：初舞台排位赛！快乐回归～']);
+  expect(v.episodes.map((_, i) => match(v, d, i))).toEqual([5, 2, null]);
+  for (const version of ['第1期上：课间游戏', '第1期上：展演版', '第1期上：喜脑王', '第1期上 纯享版',
+    '第1期上：第2期下', '第1期上：第3集', '第1期上：加更', '别的节目 第1期上：出发']) {
+    expect(match(v, catalog([version]))).toBeNull();
+  }
+});
+
+test('分集名含第1集：剧集、动漫、短剧与按集编号的综艺共用双向唯一校验', () => {
+  for (const type of ['电视剧', '国产动漫', '短剧', '大陆综艺']) {
+    const v = video(['第1集', '第2集'], type, '星河');
+    const d = labels => catalog(labels, `星河(2026)【${type}】from tencent`);
+    const target = '【qq】 星河 第01集：新的开始';
+    expect(match(v, d(['第11集', '第10集', '第1集预告', target, '第2集']))).toBe(4);
+    expect(match(v, d(['第1集', target]))).toBeNull();
+    for (const bad of ['第1集 课间游戏', '第1集 展演版', '第1集：喜脑王', '第1集上', '第1期',
+      '第1集第2集', '第1集加更', '第1集-2集', '第1集（下）', '第10集', '第1集：第2期']) {
+      expect(match(v, d([bad]))).toBeNull();
+    }
+  }
+});
+
+test.each([
+  ['第1集', '第10集 S01E01'],
+  ['第1集', '第10集 S01 E01'],
+  ['第1集', 'S01E01 S01 E10'],
+  ['第1集', 'S01E01 一集'],
+  ['第1集', 'S01E01 10集'],
+  ['第1集', '第1集-二集'],
+  ['第1集上', '第1集-上-二集'],
+  ['第1集上-出发', '第1集下-返程'],
+  ['第1集', '第1集下—返程'],
+  ['第1集', '第1集 預告'],
+])('分集编号或分段冲突不自动选：%s / %s', (from, to) => {
+  const v = video([from], '国产剧', '星河 第一季');
+  expect(match(v, catalog([to], '星河 第一季(2026)'))).toBeNull();
+});
+
 test('十期上下、加更、还有加更按期号和版本匹配，不取同号首项', () => {
   const labels = Array.from({ length: 10 }, (_, i) =>
     ['上', '下', '加更', '还有加更'].map((s) => `第${i + 1}期${s}`)
@@ -166,6 +207,21 @@ test('正片、纯享、花絮、分段不能串；重复或信息不足时拒�
       catalog(['【qq】 第1期上纯享·乙：旅途', '【qq】 第1期上纯享·甲：远行'])
     )
   ).toBe(2);
+});
+
+test('带数字尾缀与明确第 N 季同季时，仍须两期正片锚点和唯一分集', () => {
+  const v = video(['20261211第1期上', '20261212第1期下', '20261213第1期课间游戏', '20261218第2期上'], '大陆综艺', '旅行3');
+  const labels = ['【qq】 第1期上：出发 2026-12-11期', '【qq】 第1期下：返程 2026-12-12期',
+    '【qq】 第2期上：再遇 2026-12-18期'];
+  const d = catalog(labels, '旅行 第3季(2026)【综艺】from 360');
+  expect(v.episodes.map((_, i) => match(v, d, i))).toEqual([1, 2, null, 3]);
+  expect(match(v, catalog(labels.slice(0, 2), d.animeTitle), 0)).toBeNull();
+  expect(match(v, catalog([labels[0], labels[0]], d.animeTitle), 0)).toBeNull();
+  for (const name of ['旅行 第4季(2026)【综艺】from 360', '旅行 第3季(2025)【综艺】from 360',
+    '旅行 第3季(2026)【电影】from 360', '旅行团 第3季(2026)【综艺】from 360']) {
+    expect(match(v, catalog(labels, name))).toBeNull();
+  }
+  expect(match(video(['第1期上', '第2期上'], '电视剧', '旅行3'), catalog(labels, d.animeTitle))).toBeNull();
 });
 
 test('只有一个搜索结果也要核对片名、年份和季，平台尾标不是片名', () => {

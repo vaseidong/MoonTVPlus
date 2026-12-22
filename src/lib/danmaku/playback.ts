@@ -9,7 +9,14 @@ import {
   getCachedDanmakuEpisodes,
   setCachedDanmakuEpisodes,
 } from './episodes-cache';
-import { danmakuMainTitle, danmakuSourceTier, matchDanmakuEpisode } from './match';
+import {
+  canCompareSources,
+  conflictingBroadcastDates,
+  danmakuMainTitle,
+  danmakuSourceTier,
+  matchDanmakuEpisode,
+  matchVarietyMirror,
+} from './match';
 import { readChoice, saveChoice } from './selection-memory';
 import type {
   DanmakuAnime,
@@ -118,6 +125,15 @@ async function selectedComments(
 // 最多两次搜索。主题季和跨格式匹配须检查完整候选集，不能只取前几个来断言唯一。
 const MAX_CATALOG_CHECKS = 3;
 type Verified = { source: Source; catalog: Catalog; episode: DanmakuEpisode; keyword: string };
+type Plan = Verified & { alternatives?: Verified[]; mirror?: () => Promise<Verified | null | undefined> };
+
+// 只在已核实的同集之间排序，不把搜索结果顺序或分集里的【qq】当作来源。
+function platformRank(source: DanmakuAnime) {
+  const platform = (source.source || source.animeTitle.match(/from\s+([\w.-]+)\s*$/i)?.[1] || '').toLowerCase();
+  if (platform === 'qq' || platform === 'tencent') return 0;
+  if (platform === '360') return 2;
+  return 1;
+}
 
 async function resolveSource(
   video: SearchResult,
@@ -125,13 +141,14 @@ async function resolveSource(
   signal: AbortSignal,
   request: PlaybackRequest,
   preference: ReturnType<typeof readChoice>
-): Promise<Verified | PlaybackResult> {
+): Promise<Plan | PlaybackResult> {
   // undefined 表示未能查到目录，null 才表示查过但没有唯一匹配。
-  const inspect = async (source: Source, keyword: string): Promise<Verified | null | undefined> => {
+  const inspect = async (source: Source, keyword: string, primary?: Verified): Promise<Verified | null | undefined> => {
     const result = await getEpisodes(source.animeId, signal);
     const catalog = result.bangumi;
     if (signal.aborted || !result.success || !catalog?.animeTitle || !catalog.episodes?.length) return undefined;
-    const episode = matchDanmakuEpisode(video, index, catalog, source, request.hints);
+    const episode = matchDanmakuEpisode(video, index, catalog, source, request.hints) ||
+      (primary && matchVarietyMirror(video, index, primary, catalog, source));
     return episode && validId(episode.episodeId) ? { source, catalog, episode, keyword } : null;
   };
   const preferred = request.source || preference?.source;
@@ -166,19 +183,42 @@ async function resolveSource(
     if (!candidates.length) continue;
     const ask = (choices: DanmakuAnime[]) =>
       request.tv || request.background ? {} : { choices, keyword };
-    // 仅有同季日期映射时才进一步核验多个精确源，不能因某个目录失败就把另一个当成唯一。
-    const hint = request.hints?.[index];
-    if (exact.length > 1 && (!hint || hint === 'blocked' || exact.length > MAX_CATALOG_CHECKS))
-      return ask(exact);
     const fallback = { candidates, keyword };
-    if (candidates.length > MAX_CATALOG_CHECKS) return fallback;
+    if (candidates.length > MAX_CATALOG_CHECKS) return exact.length ? ask(exact) : fallback;
+    const hint = request.hints?.[index];
+    const numbered = exact.length > 0 && hint !== 'blocked' && canCompareSources(video, index, exact);
+    if (exact.length > 1 && !numbered && (!hint || hint === 'blocked')) return ask(exact);
+
+    // 弱季名只在精确目录缺集或评论不可用时再查，不能抢走正常的首选源。
+    const backup = numbered && weak.length === 1 && exact.length < MAX_CATALOG_CHECKS &&
+      canCompareSources(video, index, weak) ? weak[0] : undefined;
+    if (numbered) {
+      candidates.sort((a, b) => platformRank(a) - platformRank(b) || a.animeId - b.animeId);
+    }
     const checked = await Promise.all(candidates.map((item) => {
       const result = inspect(item, keyword);
-      return exact.length > 1 ? result.catch(() => undefined) : result;
+      return exact.length > 1 || backup ? result.catch(() => undefined) : result;
     }));
     if (signal.aborted) return {};
-    if (exact.length > 1 && checked.includes(undefined)) return ask(exact);
     const hits = checked.filter((hit): hit is Verified => !!hit);
+    if (numbered && hits.length) {
+      if (conflictingBroadcastDates(video, hits.map(hit => hit.episode))) return ask(exact);
+      // 每个目录都必须对同一片源原名双向唯一命中；重复评论 ID 不反复请求。
+      const ids = new Set<number>();
+      const unique = hits.filter(({ episode }) => {
+        if (ids.has(episode.episodeId)) return false;
+        ids.add(episode.episodeId);
+        return true;
+      });
+      const [first, ...alternatives] = unique;
+      return { ...first, alternatives, mirror: backup && (() => inspect(backup, keyword, first)) };
+    }
+    if (backup && !hits.length) {
+      const verified = await inspect(backup, keyword);
+      if (signal.aborted) return {};
+      if (verified) return verified;
+    }
+    if (exact.length > 1 && checked.includes(undefined)) return ask(exact);
     if (hits.length > 1) return ask(candidates.filter((_, i) => checked[i]));
     if (hits[0]) return hits[0];
     // 有对应作品但分集缺段或歧义时，交由用户确认，不从宽泛搜索猜集。
@@ -283,18 +323,44 @@ export async function resolveDanmaku(
   const resolved = await resolveSource(video, index, signal, request, remember ? readChoice(show) : null);
   if (signal.aborted) return {};
   if (!('episode' in resolved)) return resolved;
-  const { source, catalog, episode, keyword } = resolved;
   if (remember && request.source && !request.background) {
-    const { animeId, animeTitle, startDate } = source;
-    saveChoice(show, { source: { animeId, animeTitle, startDate }, keyword });
+    const { animeId, animeTitle, startDate } = resolved.source;
+    saveChoice(show, { source: { animeId, animeTitle, startDate }, keyword: resolved.keyword });
     saveChoice(scope, null);
   }
-  const selection = {
-    animeId: source.animeId,
-    animeTitle: catalog.animeTitle,
-    episodeId: episode.episodeId,
-    episodeTitle: episode.episodeTitle,
-    searchKeyword: keyword,
-  };
-  return selectedComments(video, index, signal, selection, request, catalog);
+  // 只在没有评论或请求失败时尝试同集备用源，手选和记忆恢复没有备用计划。
+  const attempts = [resolved, ...(resolved.alternatives || [])];
+  const load = ({ source, catalog, episode, keyword }: Verified) =>
+    selectedComments(video, index, signal, {
+      animeId: source.animeId,
+      animeTitle: catalog.animeTitle,
+      episodeId: episode.episodeId,
+      episodeTitle: episode.episodeTitle,
+      searchKeyword: keyword,
+    }, request, catalog);
+  let empty: PlaybackResult | undefined;
+  let failure: unknown;
+  for (const candidate of attempts) {
+    if (signal.aborted) return {};
+    try {
+      const result = await load(candidate);
+      if (signal.aborted) return {};
+      if (result.comments?.length) return result;
+      empty ??= result;
+    } catch (error) {
+      if (signal.aborted) return {};
+      failure ??= error;
+    }
+  }
+  if (resolved.mirror && !signal.aborted) {
+    const mirror = await resolved.mirror();
+    if (signal.aborted) return {};
+    if (mirror && !attempts.some(a => a.episode.episodeId === mirror.episode.episodeId) &&
+        !conflictingBroadcastDates(video, [...attempts, mirror].map(hit => hit.episode))) {
+      const result = await load(mirror);
+      return signal.aborted ? {} : result;
+    }
+  }
+  if (failure) throw failure;
+  return empty || {};
 }

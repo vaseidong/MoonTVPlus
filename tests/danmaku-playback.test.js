@@ -77,6 +77,140 @@ function directory(search, lookup) {
   return calls;
 }
 
+test.each(['电视剧', '动漫', '短剧', '综艺'])('%s 按原名第1集自动核验多个目录，同集腾讯优先，缺集不串集', async type => {
+  const item = { ...video, type_name: type, title: '星河', episodes_titles: ['第1集', '第2集', '第3集'] };
+  const sources = ['360', 'tencent'].map((name, i) => ({ animeId: 12 + i, source: name, animeTitle: `星河(2026)【${type}】from ${name}` }));
+  const lookup = id => ({ ...sources[id - 12], episodes: [
+    { episodeId: 10 * id, episodeTitle: '【qq】 第10集' },
+    { episodeId: 10 * id + 1, episodeTitle: '【qq】 星河 第1集：相遇' },
+    { episodeId: 10 * id + 2, episodeTitle: id === 12 ? '第2集：出发' : '第2集预告' },
+  ] });
+  for (const list of [sources, [...sources].reverse()]) {
+    const calls = directory(() => list, lookup);
+    for (const options of [{}, { tv: true }, { background: true }]) {
+      expect((await play(0, options, item)).selection?.episodeId).toBe(131);
+      expect((await play(1, options, item)).selection?.episodeId).toBe(122);
+      expect((await play(2, options, item)).comments).toBeUndefined();
+      expect(calls.splice(0).filter(q => q.startsWith('episodeId='))).toEqual(['episodeId=131', 'episodeId=122']);
+    }
+  }
+  directory(() => sources, lookup);
+  expect((await play(0, {source:sources[0]}, item)).selection.episodeId).toBe(121);
+  expect((await play(0, {}, item)).selection.episodeId).toBe(121);
+});
+
+test('明确期号的同集目录按平台而非排名选择，首选评论失败或为空时只回退到经核实的同集', async () => {
+  const item = { ...video, episodes_titles: ['20261211第1期上', '第1期上纯享版', '20261212第1期下'] };
+  const qq = { animeId: 21, animeTitle: '出游第四季(2026)【综艺】from tencent' };
+  const alt = { animeId: 22, animeTitle: '出游 第4季(2026)【综艺】from 360' };
+  const lookup = id => ({ ...(id === 21 ? qq : alt), episodes: [
+    { episodeId: id * 10, episodeTitle: '【qq】 第1期上：出发' },
+    { episodeId: id * 10 + 1, episodeTitle: '第1期下：返程' },
+  ] });
+  for (const mode of ['ok', 'empty', 'fail', 'abort', 'directoryFail']) {
+    const stop = new AbortController();
+    const calls = directory(() => [alt, qq], lookup);
+    const fetch = global.fetch;
+    global.fetch = async (...args) => {
+      const result = await fetch(...args);
+      if (args[0].endsWith('animeId=21') && mode === 'directoryFail') throw new Error('failed');
+      if (!args[0].endsWith('episodeId=211') || mode === 'ok') return result;
+      if (mode === 'abort') stop.abort();
+      if (mode === 'fail') return { ok:false, status:503 };
+      return { ok:true, json:async () => ({comments:[]}) };
+    };
+    const got = await resolveDanmaku(item, 2, stop.signal);
+    expect(got.selection?.episodeId).toBe(mode === 'abort' ? undefined : mode === 'ok' ? 211 : 221);
+    const ids = calls.filter(s => s.startsWith('episodeId='));
+    expect(ids).toEqual(mode === 'directoryFail' ? ['episodeId=221'] :
+      ['empty','fail'].includes(mode) ? ['episodeId=211','episodeId=221'] : ['episodeId=211']);
+  }
+});
+
+test('同年综艺数字季号备用源的简介日期整批重复时，只凭跨目录多期相同标题确认镜像', async () => {
+  const item = { ...video, title:'出游3', episodes_titles: ['20261211第1期上', '20261212第1期下', '20261218第2期上'] };
+  const qq = { animeId: 21, animeTitle: '出游3(2026)【综艺】from tencent' };
+  const alt = { animeId: 22, animeTitle: '出游 第3季(2026)【综艺】from 360' };
+  const names = ['第1期上：准备出发', '第1期下：全员集合', '第2期上：抵达目的地'];
+  for (const variant of ['mirror', 'mixed', 'unrelated', 'duplicate', 'single', 'date', 'wrongSeason', 'wrongEpisode']) {
+    const calls = directory(() => [alt, qq], id => {
+      const rows = [...names];
+      if (id === 22) {
+        if (variant === 'mixed') rows.push('第3期上：新的一天');
+        if (variant === 'unrelated') rows[1]='第1期下：另一段';
+        if (variant === 'duplicate') rows.push(rows[1]);
+        if (variant === 'single') rows.pop();
+        if (variant === 'wrongEpisode') rows[1]='第1期上：全员集合';
+      }
+      return { ...(id === 21 ? qq : variant === 'wrongSeason' ? { animeTitle:'出游 第4季(2026)' } : alt),
+        episodes: rows.map((t,i)=>({episodeId:id*10+i,episodeTitle:`【qq】 ${t}` +
+          (id === 21 ? '' : (variant === 'date' && i === 1) || (variant === 'mixed' && i === 3) ? ' 2026-12-15期' : ' 2026-12-11期')})) };
+    });
+    const fetch=global.fetch;
+    global.fetch=async (...args)=>{const r=await fetch(...args);return args[0].endsWith('episodeId=211') ? {ok:true,json:async()=>({comments:[]})} : r;};
+    const result=await play(1,{},item);
+    expect(result.comments?.length).toBe(variant === 'mirror' ? 1 : 0);
+    expect(calls.filter(q=>q.startsWith('episodeId='))).toEqual(variant === 'mirror' ? ['episodeId=211','episodeId=221'] : ['episodeId=211']);
+  }
+});
+
+test('第1集三个目录命中同一集，直连源重复 ID 去重，失败再取聚合源', async () => {
+  const item = { ...video, title:'星河', type_name:'国产剧', episodes_titles:['第01集','第02集','第03集'] };
+  const list = ['360','iqiyi','iqiyi'].map((source,i)=>({animeId:i+1,source,animeTitle:`星河(2026)【电视剧】from ${source}`}));
+  for(const order of [list, [...list].reverse()]) {
+    const calls = directory(()=>order, id=>({ ...list[id-1], episodes: [
+      { episodeId:id===1?10:20, episodeTitle:id===1?'【qiyi】 第1集':'【qiyi】 星河第1集 出发' },
+    ] }));
+    const original=global.fetch;
+    global.fetch=async (...args)=>{const r=await original(...args);return args[0].endsWith('episodeId=20') ? {ok:true,json:async()=>({comments:[]})} : r;};
+    expect((await play(0,{},item)).selection?.episodeId).toBe(10);
+    expect(calls.filter(q=>q.startsWith('episodeId='))).toEqual(['episodeId=20','episodeId=10']);
+  }
+});
+
+test('跨年、未知季、重复分集、衍生版和错误目录不能靠平台优先级抢选', async () => {
+  const item = { ...video, title:'星河', type_name:'国产剧', episodes_titles:['第1集','第2集','第3集'] };
+  const list = ['360','tencent'].map((source,i)=>({animeId:i+1,source,animeTitle:`星河(2026)【电视剧】from ${source}`}));
+  for (const labels of [['第1集','第01集'], ['第1集下','第1集预告'], ['第10集','第11集'], ['第1集加更','第1集纯享版']]) {
+    const calls=directory(()=>list, id=>({ ...list[id-1], episodes: labels.map((episodeTitle,i)=>({episodeTitle,episodeId:id*10+i})) }));
+    expect((await play(0,{},item)).comments).toBeUndefined();
+    expect(calls.some(q=>q.startsWith('episodeId='))).toBe(false);
+  }
+  const calls=directory(()=>list, id=>({ ...list[id-1],animeTitle:'星河第二季(2025)【电视剧】',episodes:[{episodeTitle:'第1集',episodeId:id*10}] }));
+  expect((await play(0,{},item)).comments).toBeUndefined();
+  expect(calls.some(q=>q.startsWith('episodeId='))).toBe(false);
+});
+
+test('片源只写第1期上，两个目录都带日期但日期不一致时不自动选', async () => {
+  const alt = { animeId: 16, animeTitle: '出游 第4季(2026)【综艺】from 360' };
+  const calls = directory(() => [alt, source], id => ({
+    ...(id === 16 ? alt : source),
+    episodes: [{ episodeId: id * 10, episodeTitle: `第1期上：出发 2026-12-${id === 16 ? 11 : 18}期` }],
+  }));
+  expect((await run(0)).choices).toHaveLength(2);
+  expect((await run(0, { tv: true })).comments).toBeUndefined();
+  expect(calls.some(q => q.startsWith('episodeId='))).toBe(false);
+});
+
+test('正片未标日期时，首选源无弹幕也不回退到同号异日的备用源', async () => {
+  const item = { ...video, title: '出游3', episodes_titles: ['第1期上', '20261218第2期上', '20261225第3期上'] };
+  const qq = { animeId: 21, animeTitle: '出游3(2026)【综艺】from tencent' };
+  const alt = { animeId: 22, animeTitle: '出游 第3季(2026)【综艺】from 360' };
+  const calls = directory(() => [qq, alt], id => ({
+    ...(id === 21 ? qq : alt),
+    episodes: [id === 21 ? 11 : 12, 18, 25].map((day, i) => ({
+      episodeId: id * 10 + i, episodeTitle: `第${i + 1}期上：出发 2026-12-${day}期`,
+    })),
+  }));
+  const fetch = global.fetch;
+  global.fetch = async (...args) => {
+    const response = await fetch(...args);
+    return args[0].endsWith('episodeId=210') ? { ok: true, json: async () => ({ comments: [] }) } : response;
+  };
+  expect((await play(0, {}, item)).comments).toEqual([]);
+  expect(calls.filter(q => q.startsWith('episodeId='))).toEqual(['episodeId=210']);
+});
+
 test('同季日期正片只向唯一核实的期号请求评论，手选源、预载和 TV 也复核', async () => {
   const item = { ...video, episodes_titles: ['第20261010期', '第20261010期捣蛋', '第20261011期'] };
   const hints = [{date:'20261010',issue:1,part:'上'}, null, {date:'20261011',issue:1,part:'下'}];

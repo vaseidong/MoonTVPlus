@@ -2,7 +2,7 @@ import { cleanEpisodeDisplayName } from './format';
 import type { DanmakuAnime, DanmakuBangumi, DanmakuEpisode } from './types';
 import { chineseNumberToInt, parseSeasonFromTitle } from '../season-parser';
 import type { SearchResult } from '../types';
-import { companionEdition, immersiveEdition, isVariety, splitBroadcastDate, varietyEpisode } from '../variety';
+import { companionEdition, immersiveEdition, isVariety, spinOffEdition, splitBroadcastDate, varietyEpisode } from '../variety';
 import type { VarietyHints } from '../variety-guide';
 
 type Catalog = Pick<DanmakuBangumi, 'animeTitle' | 'episodes'>;
@@ -36,6 +36,15 @@ function showInfo(title: string) {
     seasonNumber = Number(bare[2]);
   }
   return { cleanTitle, year, seasonNumber, kind, name: nameKey(cleanTitle) };
+}
+
+type ShowInfo = ReturnType<typeof showInfo>;
+
+function seasonAlias(a: ShowInfo, b: ShowInfo) {
+  const [plain, numbered] = a.seasonNumber == null ? [a, b] : [b, a];
+  const n = numbered.seasonNumber;
+  return plain.seasonNumber == null && n != null && n > 0 && n < 100 &&
+    !/\d$/.test(numbered.name) && plain.name === numbered.name + n;
 }
 
 function themeBase(title: string) {
@@ -100,6 +109,8 @@ export function danmakuSourceTier(
   if (v.name === d.name && (d.seasonNumber === season || (!variety && d.seasonNumber == null)))
     return 'exact'; // 合集仍需由分集的 SxxExx 自证季号。
   if (!variety || !year || year !== sourceYear) return null;
+  // 仅综艺同年时，允许「节目3」与「节目第3季」进入目录复核。数字本身不是同季证据。
+  if (seasonAlias(v, d)) return 'verify';
   // 主题季只允许完整主标题相等，不做包含或相似度匹配。
   if (v.name === d.name || nameKey(themeBase(d.cleanTitle)) === v.name ||
       nameKey(themeBase(v.cleanTitle)) === d.name) return 'verify';
@@ -119,10 +130,22 @@ function label(text: string) {
 }
 
 const editionToken =
-  /纯享|加更|加长|会员|特辑|回顾|花絮|预告|精简|精编|彩蛋|番外|抢先|先导|未播|直拍|特别版|特别篇|导演版|删减|合集/;
+  /[纯純]享|加更|加[长長]|[会會][员員]|特[辑輯]|回[顾顧]|花絮|[预預]告|精[简簡编編]|彩蛋|番外|[抢搶]先|先[导導]|未播|直拍|特[别別][版篇]|[导導]演版|删减|合集/;
 
-function varietyKey(raw: string, year: number | null) {
-  let text = label(raw).replace(/\s/g, '');
+const episodeOrdinal = /第\s*[\d一二三四五六七八九十]+\s*[集话話]/;
+
+function varietyKey(raw: string, year: number | null, show: ReturnType<typeof showInfo>) {
+  let text = label(raw);
+  // 只剥掉与当前作品相符的片名前缀；不要把「花絮 第1期上」当作正片。
+  const start = text.search(/第\s*[\d一二三四五六七八九十]+\s*期/);
+  if (start > 0 && !/^\d/.test(text)) {
+    const prefix = showInfo(text.slice(0, start).replace(/[:·-]\s*$/, ''));
+    if (prefix.name === show.name && prefix.seasonNumber === show.seasonNumber &&
+        (!prefix.year || prefix.year === year)) text = text.slice(start);
+  }
+  // 部分目录用空格而非冒号分隔分段与简介。版本词仍要检查。
+  text = text.replace(/(第\s*[\d一二三四五六七八九十]+\s*期\s*[(【[]?[上中下][)】\]]?)\s+(?=[^:上中下\d])/, '$1:')
+    .replace(/\s/g, '');
   // 部分平台用「1112第5期（上）」；仅在年份明确且紧接期号时识别月日。
   const short = text.match(
     /^(\d{4})(?=第(?:\d{1,4}|[一二三四五六七八九十]{1,3})期)/
@@ -145,7 +168,7 @@ function varietyKey(raw: string, year: number | null) {
   const extra = description.join(':');
   if (
     invalidOrdinal(head) ||
-    companionEdition.test(extra) ||
+    companionEdition.test(extra) || spinOffEdition.test(extra) || episodeOrdinal.test(extra) ||
     /加码|加碼|直播回放|捣蛋(?:版|篇|$)/.test(extra) ||
     editionToken.test(extra) ||
     immersiveEdition.test(extra) ||
@@ -211,8 +234,9 @@ function seriesKey(raw: string, showSeason: number | null) {
   if (
     !text ||
     invalidOrdinal(text) ||
-    editionToken.test(text) ||
-    /(?:OVA|OAD|SP|PV|特别|特別|特典|总集|第?\d+期)/i.test(text)
+    editionToken.test(text) || spinOffEdition.test(text) ||
+    companionEdition.test(text) || immersiveEdition.test(text) ||
+    /(?:OVA|OAD|SP|PV|特别|特別|特典|总集|第?\s*[\d一二三四五六七八九十]+\s*期)/i.test(text)
   )
     return null;
   const se = text.match(/S(\d{1,3})[ ._-]*E(\d{1,4}(?:\.\d+)?)(?!\d)/i);
@@ -224,20 +248,17 @@ function seriesKey(raw: string, showSeason: number | null) {
       /(?:第|^)\s*(\d{1,4}(?:\.\d+)?|[一二三四五六七八九十]{1,3})\s*[集话話]/
     ) || text.match(/^(?:E(?:P)?\s*)?(\d{1,4}(?:\.\d+)?)(?=$|[\s:（(【])/i);
   const token = se || number;
-  if (!token) return null;
+  // 中英文重复标号不择一取用，避免「第10集 S01E01」被识别成第1集。
+  if (!token || (se && number)) return null;
   const value = se ? se[2] : token[1];
   const episode = /^\d/.test(value) ? Number(value) : chineseNumberToInt(value);
   const rest = text.slice((token.index || 0) + token[0].length);
   if (
-    /^\s*(?:[至到~+-]\s*第?\d|E\d|[(【[]\s*[一二三四五六七八九十\d])/i.test(
-      rest
-    ) ||
-    /第\s*[\d一二三四五六七八九十]+\s*[集话話]|S\d+E\d/i.test(rest)
+    /^\s*(?:[至到~+—–-]\s*第?\d|E\d|[(【[]\s*[一二三四五六七八九十\d])/i.test(rest) ||
+    /[\d一二三四五六七八九十]+(?:\.\d+)?\s*[集话話]|S\d+[ ._-]*E\d/i.test(rest)
   )
     return null;
-  const part =
-    rest.match(/^[\s:·_-]*[(【[]?([上中下])(?=$|[)】\]篇半部集: ·])/i)?.[1] ||
-    '';
+  const part = rest.match(/^[\s:·_—–-]*[(【[]?([上中下])(?=$|[)】\]篇半部集:·\s,._—–-])/)?.[1] || '';
   return JSON.stringify([season ?? showSeason, episode, part]);
 }
 
@@ -261,6 +282,69 @@ function seriesMap(video: SearchResult, catalog: Catalog) {
     seriesKey(e.episodeTitle, dSeason)
   );
   return keys.map((k) => (k && unique.get(k) ? target.get(k) ?? null : null));
+}
+
+// 多源自动选择只用于片源原名明确标号的正片。日期映射、弱季号仍使用原有的消歧规则。
+export function canCompareSources(video: SearchResult, index: number, sources: Source[]) {
+  const show = showInfo(video.title);
+  const year = Number(video.year) || show.year;
+  if (!year || !sources.every(source => {
+    const info = showInfo(source.animeTitle);
+    return (info.year || Number(source.startDate?.slice(0, 4))) === year &&
+      (danmakuSourceTier(video, index, source) === 'exact' ||
+        (isVariety(video) && seasonAlias(show, info) && danmakuSourceTier(video, index, source) === 'verify'));
+  })) return false;
+  const title = label(video.episodes_titles?.[index] || '');
+  if (episodeOrdinal.test(title)) return !!seriesKey(title, show.seasonNumber);
+  if (!isVariety(video)) return false;
+  const key = varietyKey(title, year, show);
+  return !!key?.issue && key.edition === key.part;
+}
+
+// 片源只有期号时，两个目录虽能各自命中，也不能自动跨播出日期选择。
+export function conflictingBroadcastDates(video: SearchResult, episodes: DanmakuEpisode[]) {
+  if (!isVariety(video) || episodes.length < 2) return false;
+  const show = showInfo(video.title);
+  const dates = episodes.map(ep => varietyKey(ep.episodeTitle, Number(video.year) || show.year, show)?.date);
+  return new Set(dates.filter(Boolean)).size > 1;
+}
+
+// 有些聚合目录在每期简介尾部都附上同一个首播日。只作为已核实正片的备用镜像：
+// 本集及另一期的完整标题（含副标题）必须相同，不删除片源日期，不修正单独的日期冲突。
+export function matchVarietyMirror(
+  video: SearchResult, index: number, primary: { catalog: Catalog; episode: DanmakuEpisode },
+  other: Catalog, source: Source
+): DanmakuEpisode | null {
+  if (!isVariety(video) || !canCompareSources(video, index, [primary.catalog, source, other]) ||
+      !matchesDanmakuSource(video, index, primary.catalog) ||
+      new Set(other.episodes.map(e => e.episodeId)).size !== other.episodes.length) return null;
+  const show = showInfo(video.title);
+  const year = Number(video.year) || show.year;
+  const main = (title: string) => {
+    const key = varietyKey(title, year, show);
+    return key?.issue && key.edition === key.part ? `${key.issue}:${key.part}` : null;
+  };
+  const byMain = (catalog: Catalog) => uniqueEpisodes(catalog.episodes, e => main(e.episodeTitle));
+  const first = byMain(primary.catalog);
+  const second = byMain(other);
+  const target = main(primary.episode.episodeTitle);
+  if (!target || first.get(target) !== primary.episode || main(video.episodes_titles?.[index] || '') !== target) return null;
+  const mirror = second.get(target);
+  const tail = /\s+((?:19|20)\d{2}-\d{2}-\d{2}期)$/;
+  const stamp = mirror?.episodeTitle.trim().match(tail)?.[1];
+  if (!mirror || !stamp || !stamp.startsWith(String(year))) return null;
+  // 只接受全部可识别正片都标同一日期的目录，混用真实日期的一律不覆盖。
+  if (Array.from(second.values()).some(row => !row || row.episodeTitle.trim().match(tail)?.[1] !== stamp))
+    return null;
+  const equal = (id: string) => {
+    const a = first.get(id), b = second.get(id);
+    if (!a || !b) return false;
+    const name = label(a.episodeTitle);
+    return /:.{2,}/.test(name) && label(b.episodeTitle).replace(tail, '') === name;
+  };
+  if (!equal(target)) return null;
+  const issue = target.split(':')[0];
+  return Array.from(first.keys()).some(id => id.split(':')[0] !== issue && equal(id)) ? mirror : null;
 }
 
 export function seriesEpisodeNames(video: SearchResult, catalog: Catalog) {
@@ -300,11 +384,18 @@ export function matchDanmakuEpisode(
   const ids = new Set(episodes.map((ep) => ep.episodeId));
   if (ids.size !== episodes.length) return null;
   if (isVariety(video)) {
+    // 按集编号的综艺不能按「期」或数组下标猜；两端都要明确标出集号。
+    if (episodeOrdinal.test(titles[index] || '')) {
+      if (tier !== 'exact' || searchTier !== 'exact') return null;
+      const ep = seriesMap(video, catalog)[index];
+      return ep && episodeOrdinal.test(ep.episodeTitle) ? ep : null;
+    }
     const year =
       Number(video.year) ||
       showInfo(video.title).year ||
       showInfo(catalog.animeTitle).year;
-    const key = (title: string) => varietyKey(title, year);
+    const show = showInfo(video.title);
+    const key = (title: string) => varietyKey(title, year, show);
     const raw = titles.slice(0, video.episodes.length).map(key);
     const keys = raw.map((row, i) => {
       const hint = hints?.[i];
