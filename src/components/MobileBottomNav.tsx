@@ -142,7 +142,7 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
     }
 
     if (getAuthInfoFromBrowserCookie()?.role === 'owner') {
-      items.splice(4, 0, { icon: Moon, label: '月之暗面', href: isSpecialSourceEnabledOnDevice() ? SPECIAL_SOURCE_PATH : '/sp' });
+      items.push({ icon: Moon, label: '月之暗面', href: isSpecialSourceEnabledOnDevice() ? SPECIAL_SOURCE_PATH : '/sp' });
     }
     setNavItems(items);
   }, [watchRoomContext?.isEnabled, pathname]);
