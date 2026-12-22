@@ -115,6 +115,8 @@ export interface DanmakuSelection {
   animeTitle: string;
   episodeTitle: string;
   searchKeyword?: string; // 用户搜索时使用的关键词
+  searchTitle?: string; // 搜索标题可能与实际目录不同，记忆整季前须同时验证
+  startDate?: string;
   danmakuCount?: number; // 弹幕数量
   danmakuOriginalCount?: number; // 原始弹幕数量
 }

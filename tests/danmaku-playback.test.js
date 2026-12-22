@@ -57,6 +57,141 @@ function network(animes = [source], list = episodes) {
 const run = (i = 1, options = {}) =>
   resolveDanmaku(video, i, new AbortController().signal, options);
 
+const annual = { animeId: 6, animeTitle: '出游2026(2026)【综艺】from 360', startDate: '2026-01-01' };
+const themed = { ...annual, animeId: 7, animeTitle: '出游·海岛季(2026)【综艺】from qq' };
+const dated = { ...video, episodes_titles: ['20260910上', '20260910中', '20260918'] };
+const datedEpisodes = ['第2期：归途 2026-09-18期', '第1期上：出发 2026-09-10期', '第1期中：途中 2026-09-10期']
+  .map((episodeTitle, i) => ({ episodeTitle, episodeId: 41 + i }));
+const play = (i = 0, options = {}, item = dated) =>
+  resolveDanmaku(item, i, new AbortController().signal, options);
+function directory(search, lookup) {
+  const calls = [];
+  global.fetch = jest.fn(async (url) => {
+    const [path, q] = decodeURIComponent(url).split('?');
+    calls.push(q);
+    const value = q.split('=')[1];
+    if (path.endsWith('/search')) return { ok: true, json: async () => ({ success: true, animes: search(value) }) };
+    if (path.endsWith('/episodes')) return { ok: true, json: async () => ({ success: true, bangumi: lookup(Number(value)) }) };
+    return { ok: true, json: async () => ({ comments }) };
+  });
+  return calls;
+}
+
+test('完整标题命中年号时先核多期目录，切集中段和预载按身份取评论', async () => {
+  const calls = directory(() => [{...source, animeTitle: '出游第三季(2025)'}, annual], () => ({ ...annual, episodes: datedEpisodes }));
+  for (const [i, opts, id] of [[0, {}, 42], [1, { background: true }, 43], [2, { tv: true }, 41]]) {
+    expect((await play(i, opts)).selection?.episodeId).toBe(id);
+    expect(calls.splice(0)).toEqual(['keyword=出游第四季', 'animeId=6', `episodeId=${id}`]);
+  }
+});
+
+test('无候选或只有不相干的候选时仅补搜一次主标题，拒绝同年直拍版', async () => {
+  const extra = { ...themed, animeId: 20, animeTitle: '出游·海岛季 独家直拍(2026)【综艺】' };
+  for (const initial of [[], [extra]]) {
+    const calls = directory(q => q === '出游' ? [extra, themed] : initial, () => ({ ...themed, episodes: datedEpisodes }));
+    expect((await play()).selection).toMatchObject({ animeId: 7, episodeId: 42, searchKeyword: '出游' });
+    expect(calls).toEqual(['keyword=出游第四季', 'keyword=出游', 'animeId=7', 'episodeId=42']);
+  }
+  const calls = directory(() => [], () => null);
+  expect(await play()).toMatchObject({ notFound: true });
+  expect(calls).toEqual(['keyword=出游第四季', 'keyword=出游']);
+});
+
+test('补搜覆盖剧集、动漫和电影，但不凭季号缺失或预告片猜测', async () => {
+  for (const [type_name, title, name, label, ep, ok] of [
+    ['电视剧', '星河第二季', '星河S02(2026)', '第2集', '第2集', true],
+    ['动漫', '星河第2季', '星河第二季(2026)', '第2集', '第2话', true],
+    ['动漫', '星河第2季', '星河(2026)', '第2集', '第2话', false],
+    ['电影', '星河(2026)', '星河(2026)', '正片', 'HD', true],
+    ['电影', '星河(2026)', '星河(2026)', '正片', '预告片', false],
+  ]) {
+    const s = { animeId: 88, animeTitle: name };
+    const calls = directory(q => q === '星河' ? [s] : [], () => ({ ...s, episodes: [{ episodeTitle: ep, episodeId: 99 }] }));
+    const result = await play(0, {}, { ...video, type_name, title, episodes_titles: [label], episodes: ['a'] });
+    expect(!!result.selection).toBe(ok);
+    expect(calls.filter(q => q.startsWith('episodeId='))).toEqual(ok ? ['episodeId=99'] : []);
+  }
+});
+
+test('多源冲突无论顺序都不请求评论，已明确的年份和精确季号优先', async () => {
+  const older = { animeTitle: '出游 第4季(2025)【综艺】', animeId: 12 };
+  for (const sources of [[source, older], [older, source]]) {
+    const calls = directory(() => sources, id => ({ ...sources.find(s => s.animeId === id), episodes }));
+    for (const opts of [{}, { tv: true }, { background: true }]) {
+      const r = await play(0, opts, { ...video, year: '' });
+      expect(r.comments).toBeUndefined();
+      if (!opts.tv && !opts.background) expect(r.choices).toHaveLength(2);
+    }
+    expect(calls.some(q => q.startsWith('episodeId='))).toBe(false);
+    expect((await run(0, { tv: true })).selection.animeId).toBe(9);
+  }
+  const calls = directory(() => [annual, source], () => ({ ...source, episodes: datedEpisodes }));
+  expect((await play()).selection?.animeId).toBe(9);
+  expect(calls).not.toContain('animeId=6');
+});
+
+test('弱候选必须复核实际目录；有多个通过时不按排名选取', async () => {
+  for (const sources of [[annual, themed], [themed, annual]]) {
+    const calls = directory(() => sources, id => ({ ...sources.find(s => s.animeId === id), episodes: datedEpisodes }));
+    expect((await play()).choices).toHaveLength(2);
+    expect((await play(0, { tv: true })).comments).toBeUndefined();
+    expect((await play(0, { background: true })).comments).toBeUndefined();
+    expect(calls.some(q => q.startsWith('episodeId='))).toBe(false);
+    directory(() => sources, id => ({ ...sources.find(s => s.animeId === id), episodes: id === 7 ? datedEpisodes : datedEpisodes.slice(1) }));
+    expect((await play()).selection?.animeId).toBe(7);
+  }
+  for (const animeTitle of ['出游第三季(2026)', '出游·海岛季(2025)', '无关节目(2026)']) {
+    const calls = directory(() => [annual], () => ({ animeTitle, episodes: datedEpisodes }));
+    expect((await play()).comments).toBeUndefined();
+    expect(calls.some(q => q.startsWith('episodeId='))).toBe(false);
+  }
+});
+
+test('有候选但缺中段时保留手选入口；只选源没验过不能记成整季，ID 重用不取评论', async () => {
+  const calls = directory(() => [annual], () => ({ ...annual, episodes: datedEpisodes.slice(0, 2) }));
+  expect(await play(1)).toMatchObject({ candidates: [annual], keyword: dated.title });
+  expect(await play(1, { source: annual })).toMatchObject({ candidates: [annual] });
+  expect(sessionStorage.length).toBe(0);
+  expect(calls.some(q => q.startsWith('episodeId='))).toBe(false);
+  const other = { ...annual, animeTitle: '出游·海岛季(2026)【综艺】' };
+  const duplicate = directory(() => [other, annual], () => ({ ...annual, episodes: datedEpisodes }));
+  expect((await play()).comments).toBeUndefined();
+  expect(duplicate.some(q => q.startsWith('episodeId='))).toBe(false);
+});
+
+test('补搜和多目录核验都遵守取消；候选过多不检查排名靠前的子集', async () => {
+  const many = Array.from({ length: 6 }, (_, i) => ({ ...annual, animeId: i + 20 }));
+  const calls = directory(() => many, () => null);
+  expect((await play()).candidates).toHaveLength(6);
+  expect(calls).toEqual(['keyword=出游第四季']);
+  const stop = new AbortController();
+  const log = directory(q => {
+    if (q === '出游') stop.abort();
+    return q === '出游' ? [annual] : [];
+  }, () => null);
+  await resolveDanmaku(dated, 0, stop.signal).catch(() => undefined);
+  expect(log).toEqual(['keyword=出游第四季', 'keyword=出游']);
+  expect(saveDanmakuToCache).not.toHaveBeenCalled();
+});
+
+test('手选经核实的年号目录后下一集沿用并重新验集，手选错位仅影响本集', async () => {
+  const calls = directory(() => [], () => ({ ...annual, episodes: datedEpisodes }));
+  const manual = { ...annual, ...datedEpisodes[1], searchKeyword: '出游' };
+  await play(0, { manual, episodes: datedEpisodes });
+  calls.length = 0;
+  expect((await play(1)).selection?.episodeId).toBe(43);
+  expect(calls).toEqual(['animeId=6', 'episodeId=43']);
+  const changed = directory(() => [], () => ({ ...annual, episodes: datedEpisodes.slice(0,2) }));
+  expect((await play(1)).comments).toBeUndefined();
+  expect(changed.some(q => q.startsWith('episodeId='))).toBe(false);
+  sessionStorage.clear();
+  const other = directory(() => [], () => ({ ...annual, episodes: datedEpisodes }));
+  await play(0, { manual: { ...manual, ...datedEpisodes[0] }, episodes: datedEpisodes });
+  other.length = 0;
+  expect((await play(1)).comments).toBeUndefined();
+  expect(other).not.toContain('animeId=6');
+});
+
 test('同名、同下标的不同源/线路、年份、目录原名和播放集分别隔离，不落播放地址', () => {
   const key = episodeScope(video, 1);
   expect(key).not.toContain('bb');

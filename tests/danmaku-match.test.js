@@ -1,3 +1,4 @@
+/* eslint-env jest */
 import {
   matchDanmakuEpisode,
   matchesDanmakuSource,
@@ -148,6 +149,66 @@ test('只有一个搜索结果也要核对片名、年份和季，平台尾标�
       startDate: '2025-06-01',
     })
   ).toBe(false);
+});
+
+test('年号或主题季只能靠同年多期正片验证，仍须逐集核对分段、日期和版本', () => {
+  const v = video(['20260910上', '20260910中', '20260911下', '20260918', '20260925第3期上']);
+  const labels = [
+    '【imgo】 第1期中：相聚 2026-09-10期',
+    '【imgo】 第1期上：出发 2026-09-10期',
+    '第1期下：归来 2026-09-11期',
+    '第2期：旅行 2026-09-18期',
+    '第3期上：再遇 2026-09-25期',
+  ];
+  for (const name of ['旅行2026(2026)【综艺】from 360', '旅行·南洋拾光季(2026)【综艺】from 360']) {
+    const d = catalog(labels, name);
+    expect(v.episodes.map((_, i) => match(v, d, i))).toEqual([2, 1, 3, 4, 5]);
+    expect(match(v, catalog(labels.slice(0, 3), name))).toBeNull(); // 同一期三段不是三期
+    expect(match(v, catalog(labels.filter((_, i) => i !== 0), name), 1)).toBeNull();
+    expect(match(v, catalog([...labels, labels[1]], name))).toBeNull();
+    expect(match(video(['20260910下', '20260918', '20260925第3期上']), d)).toBeNull();
+    expect(match(video(['20260910第2期上', '20260918', '20260925第3期上']), d)).toBeNull();
+    expect(match(video(['20260910上', '20260918', '20260925第3期上'], '电视剧'), d)).toBeNull();
+    expect(match({ ...v, year: '' }, d)).toBeNull();
+    expect(match(video(['第1期上', '第2期', '第3期上']), d)).toBeNull();
+    expect(match(video(['20260910上', '20260918加更']), catalog([labels[1], '第2期加更：花 2026-09-18期'], name))).toBeNull();
+  }
+  for (const name of ['旅行第三季(2026)', '旅行(2025)', '旅行2025(2026)', '旅行·加更季(2026)',
+    '旅行·南洋季 独家直拍(2026)', '旅行团·南洋季(2026)', '旅行', '旅行(2026)【电影】']) {
+    expect(match(v, catalog(labels, name))).toBeNull();
+  }
+});
+
+test('搜索分类、年份与返回目录都须相容；冲突日期和重复的简介日期不作证', () => {
+  const v = video(['20260910上', '20260918']);
+  const name = '旅行(2026)【综艺】';
+  const d = catalog(['第1期上：出发 2026-09-10期', '第2期：归来 2026-09-18期'], name);
+  expect(match(v, d)).toBe(1);
+  expect(matchDanmakuEpisode(v, 0, d, { animeTitle: '旅行(2026)', typeDescription: '电影' })).toBeNull();
+  expect(matchDanmakuEpisode(v, 0, d, { animeTitle: name, startDate: '2025-01-01' })).toBeNull();
+  expect(match(v, catalog(['第1期上：甲 2026-09-10期', '第2期：乙 2026-09-10期'], name))).toBeNull();
+  expect(match(v, catalog(['第1期上：甲 2026-09-10期', '第2期：乙 2026-09-18期 2026-10-09期'], name))).toBeNull();
+  expect(match(video(['20260910上', '20260918', '20260918']), d)).toBeNull();
+});
+
+test('副标题里的陪看、直拍、沉浸和加更不能当正片，缺中不代选上下', () => {
+  for (const version of ['陪看记', '送机篇', '首映篇', '超前营业', '直拍', '沉浸版', '加更', '纯享', '加码']) {
+    expect(match(video(['第1期上']), catalog([`第1期上：${version}`]))).toBeNull();
+  }
+  expect(match(video(['20260910中']), catalog(['第1期上：甲 2026-09-10期', '第1期下：乙 2026-09-10期']))).toBeNull();
+});
+
+test('非综艺也兼容重复年份和明确数字季号，不合并续集、数字片名或不同年份', () => {
+  const v = video(['第1集'], '动漫', '星河第二季');
+  for (const name of ['星河 S02(2026)【动漫】', '星河2季2026(2026)【动漫】']) {
+    expect(match(v, catalog(['第1话'], name))).toBe(1);
+  }
+  const film = video(['正片'], '电影', '归家');
+  expect(match(film, catalog(['HD'], '归家2026(2026)【电影】'))).toBe(1);
+  for (const name of ['归家2(2026)', '归家2025(2026)', '归家(2025)', '归家导演版(2026)']) {
+    expect(match(film, catalog(['正片'], name))).toBeNull();
+  }
+  expect(match({ ...film, title: '1917', year: '2019' }, catalog(['正片'], '1917(2019)【电影】'))).toBe(1);
 });
 
 test('剧集按季、集、小数集与版本双向唯一匹配；分集展示也不按位置补名', () => {
