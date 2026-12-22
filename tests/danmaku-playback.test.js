@@ -6,6 +6,7 @@ import {
   resolveDanmaku,
   showScope,
 } from '@/lib/danmaku/playback';
+import { varietyGuide } from '@/lib/variety-guide';
 
 jest.mock('@/lib/danmaku/traditional-to-simplified', () => ({
   convertDanmakuText: (s) => s,
@@ -230,6 +231,29 @@ test('正片未标日期时，首选源无弹幕也不回退到同号异日的�
   };
   expect((await play(0, {}, item)).comments).toEqual([]);
   expect(calls.filter(q => q.startsWith('episodeId='))).toEqual(['episodeId=210']);
+});
+
+test('非凡同日下段和次日重复正片均匹配腾讯下段，自动、预载、TV 和只选源不串上段', async () => {
+  const make = (source, names) => ({ ...video, source, episodes_titles: names, episodes: names.map(String) });
+  const item = make('ff', ['第20261024期上','第20261024期下','第20261024期纯享','第20261025期']);
+  const { hints } = varietyGuide(item, [make('a',['20261024第3期上','20261025第3期下']),
+    make('b',['20261024上','20261024直播回放','20261025下'])]);
+  const qq = {...source, source:'tencent'};
+  const alt = {...source, animeId:10, animeTitle:'出游 第4季(2026)【综艺】from 360'};
+  const titles = ['第3期下：返程','第3期上：出发','第3期下纯享'];
+  const catalog = (s, labels) => ({...s, episodes:labels.map((episodeTitle,i)=>({episodeId:s.animeId*10+i,episodeTitle}))});
+  const calls = directory(()=>[alt,qq],id=>id===9?catalog(qq,titles):catalog(alt,titles.map(t=>t+' 2026-10-10期')));
+  for (const options of [{}, {background:true}, {tv:true}, {source:qq}]) {
+    expect((await play(1,{hints,...options},item)).selection?.episodeId).toBe(90);
+    expect((await play(3,{hints,...options},item)).selection?.episodeId).toBe(90);
+    expect((await play(0,{hints,...options},item)).selection?.episodeId).toBe(91);
+    expect(calls.splice(0).filter(x=>x.startsWith('episodeId='))).toEqual(['episodeId=90','episodeId=90','episodeId=91']);
+  }
+  for (const labels of [[titles[0]], [titles[1]], [...titles,titles[0]], [...titles,titles[1]], [titles[1],'第3期下：返程 2026-10-26期']]) {
+    const log=directory(()=>[qq],()=>catalog(qq,labels));
+    expect((await play(1,{hints,source:qq},item)).selection).toBeUndefined();
+    expect(log.some(x=>x.startsWith('episodeId='))).toBe(false);
+  }
 });
 
 test('同季日期正片只向唯一核实的期号请求评论，手选源、预载和 TV 也复核', async () => {

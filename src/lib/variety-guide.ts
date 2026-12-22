@@ -4,7 +4,7 @@ import type { VarietyRow } from './variety';
 import { isVariety, sameSeasonTitle, splitBroadcastDate, varietyRows } from './variety';
 
 // 仅在本次播放目录内使用；不改变原名、下标、换源进度或缓存键。
-export type Airing = { date: string; issue: number; part: string };
+export type Airing = { date: string; issue: number; part: string; aliasOf?: number };
 export type VarietyHints = ReadonlyArray<Airing | 'blocked' | null>;
 
 type Evidence = { row: VarietyRow; source: string };
@@ -94,6 +94,36 @@ export function varietyGuide(video: SearchResult, sources: SearchResult[]) {
       continue;
     }
     hints[row.index] = { date: row.date, issue: anchor.issue, part: anchor.part };
+  }
+
+  // 有的目录同时收录「当日上、当日下、次日」；次日已核实为同一期下段。
+  // 只关联这类重复标签，不从上段单独推断下段，也不覆盖已有映射或冲突。
+  for (const row of rows) {
+    if (hints[row.index] !== null || !row.date || row.part !== '下' || row.issue !== null || !simpleMain(row)) continue;
+    const day = row.date;
+    const sameDay = rows.filter(r => r.date === day && r.kind === '正片');
+    const upper = sameDay.find(r => r.part === '上');
+    if (sameDay.length !== 2 || !upper) continue;
+    const first = hints[upper.index];
+    if (!first || first === 'blocked' || first.part !== '上') continue;
+    const next = new Date(Date.UTC(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6) + 1))
+      .toISOString().slice(0, 10).replace(/-/g, '');
+    const nextDay = rows.filter(r => r.date === next && r.kind === '正片');
+    if (nextDay.length !== 1 || nextDay[0].part) continue;
+    const lower = hints[nextDay[0].index];
+    if (!lower || lower === 'blocked' || lower.issue !== first.issue || lower.part !== '下') continue;
+
+    // 同一批站点须同时支持两天的分段，至少一个站点两段都明示期号。
+    const witnesses = (date: string, part: string) => {
+      const peers = (days.get(date) || []).filter(e => e.row.kind === '正片');
+      if (peers.some(e => !simpleMain(e.row) || e.row.part !== part)) return [];
+      return peers;
+    };
+    const a = witnesses(day, '上'), b = witnesses(next, '下');
+    const pairs = a.filter(x => b.some(y => y.source === x.source));
+    if (new Set(pairs.map(e => e.source)).size < 2 || !pairs.some(x => x.row.issue === first.issue &&
+        b.some(y => y.source === x.source && y.row.issue === first.issue))) continue;
+    hints[row.index] = { date: day, issue: first.issue, part: '下', aliasOf: nextDay[0].index };
   }
   return { rows, hints };
 }

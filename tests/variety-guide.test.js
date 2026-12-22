@@ -1,4 +1,5 @@
 /* eslint-env jest */
+import { matchDanmakuEpisode } from '@/lib/danmaku/match';
 import * as guide from '@/lib/variety-guide';
 import { stepEpisode } from '@/lib/variety';
 
@@ -12,6 +13,26 @@ const other = { ...show(['20261017第2期上', '20261015(第1期花絮特辑)', 
   '20261011第一期（下）', '20261010第1期上·捣蛋鱼医生纯享', '20261010第1期上'], 'b'), title: '旅行 第4季' };
 const third = show(['第20261012期加更', '第20261015期花絮特辑', '第20261010期上', '第20261011期下'], 'c');
 const first = { date: '20261010', issue: 1, part: '上' };
+
+test('同日上段不能单独证明下段；跨日重复收录须有两个站点佐证且不能抢占原条目', () => {
+  const pair = ['第20261024期上', '第20261024期下', '第20261024期纯享', '第20261025期'];
+  const dated = show(['20261024第3期上', '20261025第3期下'], 'a');
+  const peer = show(['20261025下', '20261024上'], 'b');
+  const lookup = (names, sources) => guide.varietyGuide(show(names), sources).hints;
+  expect(lookup(['第20261024期下'], [show(['20261024第3期上'], 'a')])).toEqual([null]);
+  const upper = { date: '20261024', issue: 3, part: '上' };
+  const lower = { date: '20261025', issue: 3, part: '下' };
+  for (const sources of [[dated, peer], [peer, dated]]) {
+    expect(lookup(pair, sources)).toEqual([upper, { ...lower, date: '20261024', aliasOf: 3 }, null, lower]);
+  }
+  for (const sources of [[dated], [dated, {...peer, year: '2025'}], [dated, show(['20261024上'], 'b')],
+    [dated, peer, show(['20261024第4期上'], 'c')], [dated, peer, show(['20261026第3期下'], 'c')]]) {
+    expect(lookup(pair, sources)[1]).toBeNull();
+  }
+  for (const extra of ['第20261024期下','第20261024期中','第20261025期','第3期下']) {
+    expect(lookup([...pair,extra], [dated,peer])[1]).toBeNull();
+  }
+});
 
 test('同日有上下分段且未注明时不猜；同日异期、同一期多日期、重复项和本源冲突均拒绝', () => {
   const witness = labels => show(labels, 'witness');
@@ -57,7 +78,6 @@ test('原名都明确是衍生条目时仅修正共同分类；出现正片证�
 });
 
 test('同季日期到纯期号端到端匹配；同一站点出现两条可能的正片时不猜', () => {
-  const { matchDanmakuEpisode } = require('@/lib/danmaku/match');
   const v = show(['第20261010期', '第20261010期纯享', '第20261017期']);
   const catalog = { animeTitle:'旅行 第4季(2026)【综艺】', episodes: ['第2期', '第1期', '第1期纯享'].map((episodeTitle,i)=>({episodeId:i+1,episodeTitle})) };
   const lookup = labels => {

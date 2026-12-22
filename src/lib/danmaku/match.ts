@@ -412,9 +412,29 @@ export function matchDanmakuEpisode(
     const show = showInfo(video.title);
     const key = (title: string) => varietyKey(title, year, show);
     const raw = titles.slice(0, video.episodes.length).map(key);
+    // 同一正片的另一种日期标签只复用已独立核实的下段，不能影响原条目的反向唯一性。
+    const alias = hints?.[index];
+    if (alias && alias !== 'blocked' && alias.aliasOf !== undefined) {
+      const current = raw[index];
+      const lower = hints?.[alias.aliasOf];
+      if (tier !== 'exact' || searchTier !== 'exact' || !current || current.issue !== null ||
+          current.date !== alias.date || current.part !== '下' || current.edition !== '下' ||
+          alias.part !== '下' || !lower || lower === 'blocked' || lower.aliasOf !== undefined ||
+          lower.issue !== alias.issue || lower.part !== '下' || lower.date === alias.date) return null;
+      const upper = hints?.findIndex(h => h && h !== 'blocked' && h.aliasOf === undefined &&
+        h.date === alias.date && h.issue === alias.issue && h.part === '上');
+      if (upper === undefined || upper < 0) return null;
+      const verifiedPart = (i: number, part: string) => {
+        const ep = matchDanmakuEpisode(video, i, catalog, source, hints);
+        const k = ep && key(ep.episodeTitle);
+        return k?.issue === alias.issue && k.edition === part && k.part === part ? ep : null;
+      };
+      return verifiedPart(upper, '上') && verifiedPart(alias.aliasOf, '下');
+    }
     const keys = raw.map((row, i) => {
       const hint = hints?.[i];
       if (!hint || !row || row.issue !== null || row.edition !== row.part) return row;
+      if (hint !== 'blocked' && hint.aliasOf !== undefined) return null;
       if (hint === 'blocked' || hint.date !== row.date || (row.part && row.part !== hint.part)) return null;
       return { ...row, issue: hint.issue, part: hint.part, edition: hint.part };
     });
