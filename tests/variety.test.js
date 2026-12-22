@@ -74,6 +74,12 @@ test('综艺识别不接管电视剧、动漫或普通网盘日期文件名', ()
   expect(isVariety({type_name:'国产剧',episodes_titles: ['第01集','第02集','花絮']})).toBe(false);
 });
 
+test('课间游戏、展演版和喜脑王不归入正片', () => {
+  for (const title of ['20261213第1期课间游戏', '20261213第1期展演版', '第20261213期课间游戏', '20261214第1期喜脑王']) {
+    expect(varietyEpisode(title).group).toBe('其他');
+  }
+});
+
 test('片源原名区分日期、期号、分段和版本，日期不是第 20261010 期', () => {
   expect(titles.map(t => varietyEpisode(t).kind)).toEqual(['回顾','先导','正片','纯享','正片','加更','加更','花絮','正片']);
   expect(varietyEpisode('20261010第1期上')).toMatchObject({date:'20261010',issue:1,part:'上',kind:'正片'});
