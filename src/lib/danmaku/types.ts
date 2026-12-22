@@ -96,6 +96,7 @@ export interface DanmakuEpisodesResponse {
 
 // 番剧信息
 export interface DanmakuBangumi {
+  animeId?: number;
   bangumiId: string;
   animeTitle: string;
   imageUrl?: string;

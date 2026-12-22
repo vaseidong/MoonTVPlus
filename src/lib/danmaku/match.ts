@@ -5,9 +5,10 @@ import type { SearchResult } from '../types';
 import { companionEdition, immersiveEdition, isVariety, spinOffEdition, splitBroadcastDate, varietyEpisode } from '../variety';
 import type { VarietyHints } from '../variety-guide';
 
-type Catalog = Pick<DanmakuBangumi, 'animeTitle' | 'episodes'>;
+type Catalog = Pick<DanmakuBangumi, 'animeTitle' | 'episodes'> &
+  Partial<Pick<DanmakuBangumi, 'animeId' | 'bangumiId'>>;
 type Source = Pick<DanmakuAnime, 'animeTitle' | 'startDate'> &
-  Partial<Pick<DanmakuAnime, 'typeDescription' | 'type'>>;
+  Partial<Pick<DanmakuAnime, 'animeId' | 'bangumiId' | 'typeDescription' | 'type'>>;
 
 const nameKey = (s: string) => s.toLowerCase().replace(/[\s·:._-]/g, '');
 
@@ -445,8 +446,23 @@ export function matchDanmakuEpisode(
     )) return null;
     const found = candidates[hits[0]];
     if (left.filter((k) => sameIssue(k, found)).length !== 1) return null;
-    if ((tier === 'verify' || searchTier === 'verify') &&
-        !confirmsSeason(left, candidates, year)) return null;
+    if ((tier === 'verify' || searchTier === 'verify') && !confirmsSeason(left, candidates, year)) {
+      // 搜索写「节目3」、同一平台的详情写「节目 第3季」且未标播出日。
+      // 只允许同一作品的明确期号；不为纯日期、推算期号或衍生版本放宽规则。
+      if (!source || searchTier !== 'exact' || !seasonAlias(show, showInfo(catalog.animeTitle)) ||
+          !source.animeId || source.animeId !== catalog.animeId || !source.bangumiId ||
+          source.bangumiId !== catalog.bangumiId || !original?.issue || original.edition !== original.part ||
+          found?.issue !== original.issue || found.date) return null;
+      const mainKey = (row: VarietyKey) => row?.issue && row.edition === row.part
+        ? `${row.issue}:${row.part}` : null;
+      const main = uniqueEpisodes(raw, mainKey);
+      const other = uniqueEpisodes(candidates, mainKey);
+      const corroborated = Array.from(main).some(([id, row]) => {
+        const peer = other.get(id);
+        return row && row.issue !== original.issue && peer && !peer.date && sameIssue(row, peer);
+      });
+      if (!corroborated) return null;
+    }
     return episodes[hits[0]];
   }
   if (

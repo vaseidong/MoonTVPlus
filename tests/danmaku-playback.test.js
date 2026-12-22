@@ -99,6 +99,27 @@ test.each(['电视剧', '动漫', '短剧', '综艺'])('%s 按原名第1集自�
   expect((await play(0, {}, item)).selection.episodeId).toBe(121);
 });
 
+test('暴风分段：搜索为数字尾缀而目录改写为第N季，须核对同一作品和多期正片', async () => {
+  const item = { ...video, title: '出游3', episodes_titles: ['20261211第1期上', '20261212第1期下', '20261218第2期上'] };
+  const qq = { animeId: 21, bangumiId: 'abc', animeTitle: '出游3(2026)【综艺】from tencent' };
+  const catalog = { ...qq, animeTitle: '出游 第3季(2026)【综艺】from tencent',
+    episodes: ['第1期上纯享版', '第1期下：返程', '第1期上：出发', '第2期上：相聚']
+      .map((episodeTitle, i) => ({ episodeTitle, episodeId: 100 + i })) };
+  const calls = directory(() => [qq], () => catalog);
+  for (const options of [{}, { tv: true }, { background: true }]) {
+    expect((await play(0, options, item)).selection?.episodeId).toBe(102);
+    expect((await play(1, options, item)).selection?.episodeId).toBe(101);
+  }
+  expect(calls.filter(q => q.startsWith('episodeId='))).toHaveLength(6);
+  for (const change of [{ animeId: 42 }, { bangumiId: 'wrong' }, { bangumiId: '' },
+    { animeTitle: '出游 第2季(2026)【综艺】from tencent' }, { animeTitle: '出游 第3季(2025)【综艺】from tencent' },
+    { episodes: catalog.episodes.slice(0, 3) }, { episodes: [...catalog.episodes, {episodeId: 104, episodeTitle: '第1期上'}] }]) {
+    const log = directory(() => [qq], () => ({ ...catalog, ...change }));
+    expect((await play(0, {}, item)).selection).toBeUndefined();
+    expect(log.some(q => q.startsWith('episodeId='))).toBe(false);
+  }
+});
+
 test('明确期号的同集目录按平台而非排名选择，首选评论失败或为空时只回退到经核实的同集', async () => {
   const item = { ...video, episodes_titles: ['20261211第1期上', '第1期上纯享版', '20261212第1期下'] };
   const qq = { animeId: 21, animeTitle: '出游第四季(2026)【综艺】from tencent' };
