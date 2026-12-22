@@ -99,6 +99,16 @@ test('筛选在整个目录上执行，点击、前后集和屏蔽规则都使�
   expect(varietyRows({...show(['']),episodes:['a','b']}).map(r=>r.title)).toEqual(['片源第 1 条','片源第 2 条']);
 });
 
+test('陪看、送机、首映与超前营业即使带期号也不混入正片连播', () => {
+  const rows = varietyRows(show([
+    '第1期上', '七福陪看记第1期', '送机篇第1期', '首映篇第1期',
+    '超前营业第1期', '第1期中', '沉浸版第1期下', '第1期下',
+  ]));
+  expect(rows.filter(r => r.group === '正片').map(r => r.index)).toEqual([0, 5, 7]);
+  expect(stepEpisode(rows, 0, 1, '全部')).toBe(5);
+  expect(stepEpisode(rows, 7, -1, '正片')).toBe(5);
+});
+
 test('全部列表按当前条目所属分类前后切换，不跨过分类首尾', () => {
   const rows = varietyRows(
     show([
