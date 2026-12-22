@@ -33,25 +33,29 @@ const specials = [
   ['其他', /特辑|特輯|番外|衍生|特别篇|特别版|精编|合集|福利|直播|访谈|精华|片段|收官宴/],
 ] as const;
 
-function broadcastDate(text: string) {
-  const match = text.match(/(?:^|\D)((?:19|20)\d{2}|\d{2})[年./-]?(\d{2})[月./-]?(\d{2})日?(?!\d)/);
-  if (!match) return null;
-  const year = match[1].length === 2 ? `20${match[1]}` : match[1];
-  const stamp = `${year}${match[2]}${match[3]}`;
-  const date = new Date(Date.UTC(Number(year), Number(match[2]) - 1, Number(match[3])));
-  return date.toISOString().slice(0, 10).replace(/-/g, '') === stamp ? stamp : null;
+// 日期校验和剥离必须使用同一个完整字段。即使日期无效也不能取日号作期号。
+export function splitBroadcastDate(text: string) {
+  const match = text.match(/(^|\D)(第?((?:19|20)\d{2}|\d{2})[年./-]?(\d{2})[月./-]?(\d{2})(?!\d)日?期?)/);
+  if (!match) return { date: null, withoutDate: text };
+  const [, prefix, token, y, m, d] = match;
+  const year = y.length === 2 ? `20${y}` : y;
+  const stamp = `${year}${m}${d}`;
+  const day = new Date(Date.UTC(Number(year), Number(m) - 1, Number(d)));
+  const date = day.toISOString().slice(0, 10).replace(/-/g, '') === stamp ? stamp : null;
+  // 2026-12期 是年份+期号，不是 20 年 26 月 12 日。
+  if (!date && /^第?(?:19|20)\d{2}[年./-]\d{2}期$/.test(token)) return { date, withoutDate: text };
+  const start = (match.index || 0) + prefix.length;
+  return { date, withoutDate: text.slice(0, start) + text.slice(start + token.length) };
 }
 
 export function varietyEpisode(title: string) {
   const text = title.normalize('NFKC').replace(/\s/g, '');
-  const date = broadcastDate(text);
-  // 先移掉日期，避免把 2026-10-10期 末尾的 10 误读为第十期。
-  const withoutDate = date ? text.replace(/第?(?:\d{4}|\d{2})[年./-]?\d{2}[月./-]?\d{2}日?期?/, '') : text;
+  const { date, withoutDate } = splitBroadcastDate(text);
   const issueMatch = withoutDate.match(/(?:第|^|[^\d])(\d{1,4}|[一二三四五六七八九十]{1,3})期/);
   const issue = issueMatch ? chineseNumberToInt(issueMatch[1]) : null;
   const part = text.match(/(?:期|篇|集|版|片|纯享|加更|正片|\d|^)[·_-]?[(【[]?([上中下])(?=$|[)】\]·:，,._-]|篇|集|半|部|纯享|加更|正片|花絮|版)/)?.[1] || '';
   const kind = specials.find(([, pattern]) => pattern.test(text))?.[0] ||
-    (issue !== null || /正片|完整版/.test(text) || (date && part) ? '正片' : '未标注');
+    (issue !== null || /正片|完整版/.test(text) || (date && (part || !withoutDate)) ? '正片' : '未标注');
   const group: VarietyGroup = kind === '正片' || kind === '加更' ? kind : '其他';
   return { title, date, issue, part, kind, group };
 }

@@ -76,6 +76,22 @@ test('正片列表和连播跳过沉浸版；其他分组保留原名和片源�
   expect(onChange).toHaveBeenCalledWith(3);
 });
 
+test('纯日期正片保留片源序号，筛选与全部连播只跳转到下一条正片', () => {
+  const labels = ['第20261010期', '第20261010期纯享', '第20261010期捣蛋',
+    '第20261011期', '第20261011期纯享', '第20261012期加更', '第20261013期（下）'];
+  const items = varietyRows({ episodes: labels, episodes_titles: labels });
+  const onChange = jest.fn();
+  render(<EpisodeSelector value={1} totalEpisodes={labels.length} episodes_titles={labels}
+    variety={items} varietyGroup='正片' onVarietyGroup={jest.fn()} onChange={onChange} />);
+  expect(screen.getAllByTitle(/2026/).map(el => el.title)).toEqual([labels[0], labels[3], labels[6]]);
+  fireEvent.click(screen.getByTitle(labels[3]));
+  expect(onChange).toHaveBeenCalledWith(3);
+  expect(stepEpisode(items, 0, 1, '全部')).toBe(3);
+  expect(stepEpisode(items, 3, -1, '正片')).toBe(0);
+  expect(stepEpisode(items, 0, 1, '正片', t => t === labels[3])).toBe(6);
+  expect(stepEpisode(items, 6, 1, '全部')).toBe(-1);
+});
+
 test('剧集仍可用 TMDB 或弹幕列表名与原分页', () => {
   render(<EpisodeSelector {...props} />);
   expect(screen.getByText(/森林大冒险/)).toBeInTheDocument();

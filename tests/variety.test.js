@@ -80,7 +80,19 @@ test('片源原名区分日期、期号、分段和版本，日期不是第 2026
   expect(varietyEpisode('第20261010期上')).toMatchObject({date:'20261010',issue:null,part:'上',kind:'正片'});
   expect(varietyEpisode('261010 第十一期（中）')).toMatchObject({date:'20261010',issue:11,part:'中'});
   expect(varietyEpisode('2026-10-10 第01期（下）纯享版')).toMatchObject({date:'20261010',issue:1,part:'下',kind:'纯享'});
-  expect(varietyEpisode('第20261010期').kind).toBe('未标注');
+  for (const title of ['第20261010期', '第２０２６１０１１期', '2026-10-10', '2026年10月10日', '261010']) {
+    expect(varietyEpisode(title)).toMatchObject({kind:'正片',group:'正片',issue:null,part:''});
+  }
+  for (const title of ['第20260231期', '第2026-02-31期', '第20261010期捣蛋', '20261010.mp4', '第20261010期未知剪辑']) {
+    expect(varietyEpisode(title).group).toBe('其他');
+  }
+  for (const title of ['第202602-31期', '2026-0231期', '第2026-13-02期']) {
+    expect(varietyEpisode(title)).toMatchObject({ date: null, issue: null, group: '其他' });
+  }
+  for (const num of ['01', '12', '123']) {
+    expect(varietyEpisode(`2026-${num}期`)).toMatchObject({ date: null, issue: Number(num), group: '正片' });
+  }
+  expect(varietyEpisode('第202610101期')).toMatchObject({ date: null, issue: null, group: '其他' });
   expect(varietyEpisode('20260231回顾').date).toBeNull();
   expect(varietyEpisode('第1期：上海之旅').part).toBe('');
 });
