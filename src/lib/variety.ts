@@ -55,9 +55,11 @@ export function varietyEpisode(title: string) {
   const { date, withoutDate } = splitBroadcastDate(text);
   const issueMatch = withoutDate.match(/(?:第|^|[^\d])(\d{1,4}|[一二三四五六七八九十]{1,3})期/);
   const issue = issueMatch ? chineseNumberToInt(issueMatch[1]) : null;
+  // 集号只用于分类，不把它作为换源续播或跨源推算的期号。
+  const ordinalEpisode = /第(?:\d{1,4}|[一二三四五六七八九]|[一二三四五六七八九]?十[一二三四五六七八九]?)集/.test(withoutDate);
   const part = text.match(/(?:期|篇|集|版|片|纯享|加更|正片|\d|^)[·_-]?[(【[]?([上中下])(?=$|[)】\]·:，,._-]|篇|集|半|部|纯享|加更|正片|花絮|版)/)?.[1] || '';
   const kind = specials.find(([, pattern]) => pattern.test(text))?.[0] ||
-    (issue !== null || /正片|完整版/.test(text) || (date && (part || !withoutDate)) ? '正片' : '未标注');
+    (issue !== null || ordinalEpisode || /正片|完整版/.test(text) || (date && (part || !withoutDate)) ? '正片' : '未标注');
   const group: VarietyGroup = kind === '正片' || kind === '加更' ? kind : '其他';
   return { title, date, issue, part, kind, group };
 }

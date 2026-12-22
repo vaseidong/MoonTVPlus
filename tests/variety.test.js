@@ -74,6 +74,20 @@ test('综艺识别不接管电视剧、动漫或普通网盘日期文件名', ()
   expect(isVariety({type_name:'国产剧',episodes_titles: ['第01集','第02集','花絮']})).toBe(false);
 });
 
+test('第x集形式的综艺片源归入正片，但衍生版本仍按版本分类', () => {
+  for (const title of ['第1集', '第01集', '第2集：本期内容']) {
+    expect(varietyEpisode(title)).toMatchObject({ kind: '正片', group: '正片' });
+  }
+  const rows = varietyRows(show(['第01集', '第1集花絮', '第1集加更', '第二集', '第０３集']));
+  expect(rows.filter(r => r.group === '正片').map(r => r.index)).toEqual([0, 3, 4]);
+  expect(stepEpisode(rows, 0, 1, '全部')).toBe(3);
+  expect(stepEpisode(rows, 3, -1, '正片')).toBe(0);
+  expect(varietyEpisode('第1集加更')).toMatchObject({ kind: '加更', group: '加更' });
+  for (const title of ['第1集纯享版', '第1集课间游戏', '第1集展演版']) {
+    expect(varietyEpisode(title).group).toBe('其他');
+  }
+});
+
 test('课间游戏、展演版和喜脑王不归入正片', () => {
   for (const title of ['20261213第1期课间游戏', '20261213第1期展演版', '第20261213期课间游戏', '20261214第1期喜脑王']) {
     expect(varietyEpisode(title).group).toBe('其他');
