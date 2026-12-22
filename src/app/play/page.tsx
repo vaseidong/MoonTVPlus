@@ -129,6 +129,7 @@ import AIChatPanel from '@/components/AIChatPanel';
 import AIComments from '@/components/AIComments';
 import CorrectDialog from '@/components/CorrectDialog';
 import DanmakuFilterSettings from '@/components/DanmakuFilterSettings';
+import DanmakuPanel from '@/components/DanmakuPanel';
 import DanmakuStatus, { DanmakuSourceOverlay } from '@/components/DanmakuStatus';
 import DetailPanel from '@/components/DetailPanel';
 import DoubanComments from '@/components/DoubanComments';
@@ -1087,6 +1088,7 @@ function PlayPageClient() {
     scope: danmakuScope, selection: currentDanmakuSelection, catalog: danmakuCatalog,
     settled: danmakuAutoLoadSettled, loading: danmakuLoading, choices: danmakuMatches,
     error: danmakuError, retry: retryDanmaku, select: selectDanmaku,
+    notice: danmakuNotice, choose: chooseDanmaku, picker: danmakuPicker, keyword: danmakuKeyword,
     hidden: danmakuHidden, count: danmakuCount, reveal: revealDanmaku, clearHidden: clearDanmakuHidden,
     attach: attachDanmaku, detach: detachDanmaku, dismiss: dismissDanmakuSources,
     preload: preloadNextEpisodeDanmaku,
@@ -10289,6 +10291,27 @@ function PlayPageClient() {
           }}
         />
       )}
+      {danmakuPicker && (
+        <DanmakuSourceOverlay target={danmakuStatusTarget}>
+          <div className='flex h-full max-h-[36rem] w-full max-w-2xl flex-col rounded-2xl bg-white p-3 text-gray-900 shadow-2xl dark:bg-gray-800 dark:text-white'>
+            <div className='mb-2 flex items-center justify-between gap-2'>
+              <h3 className='truncate font-semibold'>手动选择本集弹幕</h3>
+              <button type='button' className='px-3 py-2' aria-label='关闭弹幕选择' onClick={dismissDanmakuSources}>✕</button>
+            </div>
+            <div className='min-h-0 flex-1'>
+              <DanmakuPanel
+                key={danmakuScope}
+                videoTitle={danmakuPicker.keyword}
+                initialResults={danmakuPicker.candidates}
+                currentEpisodeIndex={currentEpisodeIndex}
+                currentSelection={currentDanmakuSelection}
+                onDanmakuSelect={(manual, episodes) => selectDanmaku({ manual, episodes })}
+                onUploadDanmaku={(upload) => selectDanmaku({ upload })}
+              />
+            </div>
+          </div>
+        </DanmakuSourceOverlay>
+      )}
       {/* 弹幕源选择对话框 */}
       {danmakuMatches.length > 0 && (
         <DanmakuSourceOverlay target={danmakuStatusTarget}>
@@ -10313,7 +10336,7 @@ function PlayPageClient() {
                   <button
                     key={anime.animeId}
                     type='button'
-                    onClick={() => selectDanmaku({ source: anime })}
+                    onClick={() => selectDanmaku({ source: anime, keyword: danmakuKeyword })}
                     className='w-full flex flex-col p-3 bg-gray-50 dark:bg-gray-700/50
                              hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-all
                              duration-200 text-left group border-2 border-transparent
@@ -10658,6 +10681,8 @@ function PlayPageClient() {
                   target={danmakuStatusTarget}
                   loading={danmakuLoading}
                   error={danmakuError}
+                  notice={danmakuNotice}
+                  choose={chooseDanmaku}
                   hiddenCount={danmakuHidden ? danmakuCount : 0}
                   reveal={revealDanmaku}
                   retry={retryDanmaku}

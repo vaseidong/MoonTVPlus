@@ -42,7 +42,16 @@ export function DanmakuSourceOverlay({ target, children }: {
   return inside ? createPortal(dialog, host) : dialog;
 }
 
+const messages = {
+  notFound: '未找到相关弹幕',
+  unmatched: '未能自动匹配',
+  empty: '本集暂无弹幕',
+  filtered: '本集弹幕已全部过滤',
+};
+
 type Props = {
+  notice?: keyof typeof messages;
+  choose?: () => void;
   target: HTMLElement | null;
   loading: boolean;
   error?: 'timeout' | 'failed';
@@ -52,17 +61,25 @@ type Props = {
   reveal?: () => void;
 };
 
-export default function DanmakuStatus({ target, loading, error, retry, dismiss, hiddenCount, reveal }: Props) {
+export default function DanmakuStatus({
+  target, loading, error, retry, dismiss, hiddenCount, reveal, notice, choose,
+}: Props) {
   useEffect(() => {
-    if (!hiddenCount) return;
+    if (!hiddenCount && !notice) return;
     const timer = window.setTimeout(dismiss, 8000);
     return () => window.clearTimeout(timer);
-  }, [hiddenCount, dismiss]);
-  if (!loading && !error && !hiddenCount) return null;
+  }, [hiddenCount, notice, dismiss]);
+  if (!loading && !error && !hiddenCount && !notice) return null;
+
+  const message = notice ? messages[notice]
+    : hiddenCount ? `已加载 ${hiddenCount} 条，已隐藏`
+    : error === 'timeout' ? '弹幕加载超时' : '弹幕加载失败';
+  const action = notice === 'unmatched' ? choose : hiddenCount ? reveal : error ? retry : undefined;
 
   const status = (
     <div
       role='status'
+      onClick={(event) => event.stopPropagation()}
       className='pointer-events-none absolute right-0 top-0 z-[600] m-3 flex items-center gap-2 rounded-lg bg-black/80 px-3 py-1.5 text-sm text-white backdrop-blur-sm'
     >
       {loading ? (
@@ -72,10 +89,12 @@ export default function DanmakuStatus({ target, loading, error, retry, dismiss, 
         </>
       ) : (
         <>
-          <span>{hiddenCount ? `已加载 ${hiddenCount} 条，已隐藏` : error === 'timeout' ? '弹幕加载超时' : '弹幕加载失败'}</span>
-          <button type='button' className='pointer-events-auto whitespace-nowrap py-1 text-green-400' onClick={hiddenCount ? reveal : retry}>
-            {hiddenCount ? '显示弹幕' : '重试弹幕'}
-          </button>
+          <span>{message}</span>
+          {action && (
+            <button type='button' className='pointer-events-auto whitespace-nowrap py-1 text-green-400' onClick={action}>
+              {notice === 'unmatched' ? '点击选择' : hiddenCount ? '显示弹幕' : '重试弹幕'}
+            </button>
+          )}
           <button type='button' className='pointer-events-auto px-1 py-1' aria-label='关闭弹幕提示' onClick={dismiss}>
             ✕
           </button>

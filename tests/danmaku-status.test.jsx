@@ -45,6 +45,30 @@ test('弹幕已载入但隐藏时提示数量，可直接打开而不重试', ()
   expect(retry).not.toHaveBeenCalled();
 });
 
+test('空结果给出明确提示，无法匹配时全屏可点选择而不是重试', () => {
+  const player = document.createElement('div');
+  document.body.append(player);
+  const retry = jest.fn();
+  const choose = jest.fn();
+  const show = (notice) => (
+    <DanmakuStatus target={player} loading={false} notice={notice} retry={retry} choose={choose} dismiss={jest.fn()} />
+  );
+  const view = render(show('notFound'));
+  try {
+    expect(within(player).getByRole('status')).toHaveTextContent('未找到相关弹幕');
+    view.rerender(show('empty'));
+    expect(player).toHaveTextContent('本集暂无弹幕');
+    view.rerender(show('unmatched'));
+    expect(player).toHaveTextContent('未能自动匹配');
+    fireEvent.click(within(player).getByRole('button', { name: '点击选择' }));
+    expect(choose).toHaveBeenCalledTimes(1);
+    expect(retry).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    player.remove();
+  }
+});
+
 test('移入全屏、退出和播放器重建时只有一个弹幕提示，重试及关闭可用', () => {
   const container = document.createElement('div');
   const player = document.createElement('div');

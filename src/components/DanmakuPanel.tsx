@@ -13,6 +13,7 @@ import type {
 } from '@/lib/danmaku/types';
 
 interface DanmakuPanelProps {
+  initialResults?: DanmakuAnime[];
   videoTitle: string;
   currentEpisodeIndex: number;
   onDanmakuSelect: (selection: DanmakuSelection, episodes: DanmakuEpisode[]) => void;
@@ -21,6 +22,7 @@ interface DanmakuPanelProps {
 }
 
 export default function DanmakuPanel({
+  initialResults = [],
   videoTitle,
   currentEpisodeIndex,
   onDanmakuSelect,
@@ -35,8 +37,8 @@ export default function DanmakuPanel({
     return pending.current.signal;
   }, []);
   const [searchKeyword, setSearchKeyword] = useState('');
-  const [searchResults, setSearchResults] = useState<DanmakuAnime[]>([]);
-  const [selectedAnime, setSelectedAnime] = useState<DanmakuAnime | null>(null);
+  const [searchResults, setSearchResults] = useState<DanmakuAnime[]>(initialResults);
+  const [selectedAnime, setSelectedAnime] = useState<(DanmakuAnime & { searchTitle?: string }) | null>(null);
   const [episodes, setEpisodes] = useState<DanmakuEpisode[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [isLoadingEpisodes, setIsLoadingEpisodes] = useState(false);
@@ -103,7 +105,11 @@ export default function DanmakuPanel({
 
       if (response.success && response.bangumi.episodes.length > 0) {
         // 以实际目录的标题为准，平台可能对搜索结果和目录使用不同分类标签。
-        setSelectedAnime({ ...anime, animeTitle: response.bangumi.animeTitle || anime.animeTitle });
+        setSelectedAnime({
+          ...anime,
+          searchTitle: anime.animeTitle,
+          animeTitle: response.bangumi.animeTitle || anime.animeTitle,
+        });
         setEpisodes(response.bangumi.episodes);
       } else {
         setEpisodes([]);
@@ -128,6 +134,8 @@ export default function DanmakuPanel({
         animeId: selectedAnime.animeId,
         episodeId: episode.episodeId,
         animeTitle: selectedAnime.animeTitle,
+        searchTitle: selectedAnime.searchTitle,
+        startDate: selectedAnime.startDate,
         episodeTitle: episode.episodeTitle,
         searchKeyword: searchKeyword.trim() || undefined, // 使用当前搜索框的关键词
       };

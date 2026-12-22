@@ -108,6 +108,10 @@ function clear(player: Player, plugin: Plugin) {
 
 type State = {
   choices: DanmakuAnime[];
+  keyword?: string;
+  candidates?: DanmakuAnime[];
+  notice?: 'notFound' | 'unmatched' | 'empty' | 'filtered';
+  picker?: { candidates: DanmakuAnime[]; keyword: string };
   selection: DanmakuSelection | null;
   catalog?: Catalog;
   loading: boolean;
@@ -250,10 +254,19 @@ export function useEpisodeDanmaku({
           else instance.show();
         }
         if (!live()) return;
+        let notice: State['notice'];
+        if (!rows.length && !choices?.length) {
+          if (comments?.length) notice = 'filtered';
+          else if (selection) notice = 'empty';
+          else notice = result.notFound ? 'notFound' : 'unmatched';
+        }
         setState({
           ...empty,
           settled: true,
           hidden,
+          notice,
+          candidates: result.candidates,
+          keyword: result.keyword || selection?.searchKeyword || item.title,
           choices: choices || [],
           catalog: result.catalog ?? catalog,
           selection: selection
@@ -266,13 +279,8 @@ export function useEpisodeDanmaku({
           count: rows.length,
           original,
         });
-        if (request && art.notice) {
-          if (request.upload)
-            art.notice.show = `上传成功，共 ${rows.length} 条弹幕`;
-          else if (!selection)
-            art.notice.show = '未能确认当前分集，请在弹幕面板手动选集';
-          else if (!comments?.length) art.notice.show = '此分集暂无可用弹幕';
-        }
+        if (request?.upload && art.notice && rows.length)
+          art.notice.show = `上传成功，共 ${rows.length} 条弹幕`;
       } catch (error) {
         if (!ownsRequest()) return;
         setState({
@@ -329,7 +337,18 @@ export function useEpisodeDanmaku({
   }, [visit, run]);
   const dismiss = useCallback(() => {
     if (active.current === visit)
-      setState((s) => ({ ...s, choices: [], error: undefined, hidden: false }));
+      setState((s) => ({
+        ...s, choices: [], candidates: undefined, picker: undefined,
+        notice: undefined, error: undefined, hidden: false,
+      }));
+  }, [visit]);
+  const choose = useCallback(() => {
+    if (active.current !== visit) return;
+    setState((s) => s.notice !== 'unmatched' ? s : {
+      ...s,
+      notice: undefined,
+      picker: { candidates: s.candidates || [], keyword: s.keyword || '' },
+    });
   }, [visit]);
   const clearHidden = useCallback(() => {
     setState((s) => s.hidden ? { ...s, hidden: false } : s);
@@ -364,5 +383,5 @@ export function useEpisodeDanmaku({
     },
     [player]
   );
-  return { ...state, scope, select, retry, dismiss, reveal, clearHidden, attach, detach, preload };
+  return { ...state, scope, select, retry, dismiss, choose, reveal, clearHidden, attach, detach, preload };
 }

@@ -210,6 +210,32 @@ test('手动切集后不触发旧超时或旧重试；慢回包在截止前仍�
   }
 });
 
+test('无源、缺集、空评论与网络错误分别提示，切集立即丢弃旧手选入口', async () => {
+  const { result, rerender, args } = setup();
+  await finish(0, { notFound: true });
+  expect(result.current.notice).toBe('notFound');
+  expect(result.current.error).toBeUndefined();
+  rerender({ ...args, index: 1 });
+  expect(result.current.notice).toBeUndefined();
+  const candidate = { animeId: 3, animeTitle: '星河' };
+  await finish(1, { candidates: [candidate], keyword: '星河' });
+  expect(result.current.notice).toBe('unmatched');
+  act(() => result.current.choose());
+  expect(result.current.picker).toEqual({ candidates: [candidate], keyword: '星河' });
+  expect(result.current.notice).toBeUndefined();
+  expect(pending).toHaveLength(2);
+  rerender(args);
+  expect(result.current.picker).toBeUndefined();
+  await finish(2, { ...resultFor(1), comments: [] });
+  expect(result.current.notice).toBe('empty');
+  act(() => result.current.dismiss());
+  expect(result.current.notice).toBeUndefined();
+  rerender({ ...args, index: 1 });
+  await finish(3, { choices: [candidate, { ...candidate, animeId: 4 }] });
+  expect(result.current.notice).toBeUndefined();
+  expect(result.current.choices).toHaveLength(2);
+});
+
 test('网络失败后可重试，切集不再显示错误；预加载遵守实际下一集', async () => {
   const { result, rerender, args } = setup();
   await finish(0, Promise.reject(new Error('network')));
