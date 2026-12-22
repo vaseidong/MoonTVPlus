@@ -104,6 +104,22 @@ test.each([
   expect(match(v, catalog([to], '星河 第一季(2026)'))).toBeNull();
 });
 
+test('综艺同号集期双标只匹配明示的编号，分段、衍生及重复项不混用', () => {
+  const target = '【hanjutv】 第1集：第1期 Open,run!';
+  for (const label of ['第01集', '第1期']) {
+    const v = video([label]);
+    expect(match(v, catalog(['第10集：第10期 继续', target]))).toBe(2);
+    expect(match(v, catalog(['第一集：第01期 出发']))).toBe(1);
+    expect(match(v, catalog([target, label]))).toBeNull();
+    for (const bad of ['第1集：第10期', '第1集：第1期 第2期', '第1集：第1期 第1集',
+      '第1集：第1期上', '第1集：第1期（下）', '第1集：第1期 加更', '第1集：第1期 课间游戏',
+      '第1集：第1期 预告', '第1集：第1期 S01E02', '第1集：第1期-2', '第1集：第一二期']) {
+      expect(match(v, catalog([bad]))).toBeNull();
+    }
+  }
+  expect(match(video(['第1集'], '国产剧', '星河'), catalog([target], '星河'))).toBeNull();
+});
+
 test('十期上下、加更、还有加更按期号和版本匹配，不取同号首项', () => {
   const labels = Array.from({ length: 10 }, (_, i) =>
     ['上', '下', '加更', '还有加更'].map((s) => `第${i + 1}期${s}`)

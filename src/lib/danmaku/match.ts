@@ -134,8 +134,21 @@ const editionToken =
 
 const episodeOrdinal = /第\s*[\d一二三四五六七八九十]+\s*[集话話]/;
 
+// 仅综艺目录中形如「第1集：第1期 副标题」的同号双标，才可按两种编号查询。
+// 原名仍用于回显和缓存；不把单独的集号和期号互换。
+function dualOrdinal(text: string, unit: '集' | '期') {
+  const pair = text.match(/^第\s*(\d{1,4}|[一二三四五六七八九十]{1,3})\s*集\s*:\s*第\s*(\d{1,4}|[一二三四五六七八九十]{1,3})\s*期(?=$|[\s:])/);
+  if (!pair || invalidOrdinal(text)) return text;
+  const n = chineseNumberToInt(pair[1]);
+  const tail = text.slice(pair[0].length).replace(/^[\s:]+/, '');
+  if (!n || n !== chineseNumberToInt(pair[2]) || varietyEpisode(text).kind !== '正片' ||
+      /[\d一二三四五六七八九十]+\s*[集话話期季部]|S\d+[ ._-]*E\d|特别|特別|特典|总集|\b(?:SP|PV|OVA|OAD)\b/i.test(tail) ||
+      /^(?:[(【[]?[上中下]|[至到~+—–-]|\d)/.test(tail)) return '';
+  return `第${n}${unit}:${tail}`;
+}
+
 function varietyKey(raw: string, year: number | null, show: ReturnType<typeof showInfo>) {
-  let text = label(raw);
+  let text = dualOrdinal(label(raw), '期');
   // 只剥掉与当前作品相符的片名前缀；不要把「花絮 第1期上」当作正片。
   const start = text.search(/第\s*[\d一二三四五六七八九十]+\s*期/);
   if (start > 0 && !/^\d/.test(text)) {
@@ -276,11 +289,12 @@ function seriesMap(video: SearchResult, catalog: Catalog) {
   const vSeason = showInfo(video.title).seasonNumber;
   const dSeason = showInfo(catalog.animeTitle).seasonNumber;
   const titles = video.episodes_titles || [];
-  const keys = titles.map((t) => seriesKey(t, vSeason));
-  const unique = uniqueEpisodes(keys, (key) => key);
-  const target = uniqueEpisodes(catalog.episodes, (e) =>
-    seriesKey(e.episodeTitle, dSeason)
-  );
+  const variety = isVariety(video);
+  const key = (title: string, season: number | null) =>
+    seriesKey(variety ? dualOrdinal(label(title), '集') : title, season);
+  const keys = titles.map((t) => key(t, vSeason));
+  const unique = uniqueEpisodes(keys, (k) => k);
+  const target = uniqueEpisodes(catalog.episodes, (e) => key(e.episodeTitle, dSeason));
   return keys.map((k) => (k && unique.get(k) ? target.get(k) ?? null : null));
 }
 
