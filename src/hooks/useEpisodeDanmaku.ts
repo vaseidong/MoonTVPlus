@@ -49,6 +49,7 @@ type Player = {
 };
 type Props = {
   video: SearchResult | null;
+  hints?: PlaybackRequest['hints'];
   index: number;
   player: MutableRefObject<Player | null>;
   plugin: MutableRefObject<Plugin | null>;
@@ -132,6 +133,7 @@ const empty: State = {
 
 export function useEpisodeDanmaku({
   video,
+  hints,
   index,
   player,
   plugin,
@@ -161,9 +163,12 @@ export function useEpisodeDanmaku({
     request: PlaybackRequest;
   } | null>(null);
   const latestVideo = useRef(video);
+  const latestHints = useRef(hints);
+  const hintKey = useMemo(() => JSON.stringify(hints), [hints]);
   useCommitEffect(() => {
     latestVideo.current = video;
-  }, [video]);
+    latestHints.current = hints;
+  }, [video, hints]);
 
   const cancel = useCallback(() => {
     current.current?.abort();
@@ -232,7 +237,7 @@ export function useEpisodeDanmaku({
         }
         setState({ ...empty, loading: true, catalog });
         const result = await withDanmakuDeadline(controller, 30000, () =>
-          resolveDanmaku(item, index, signal, request)
+          resolveDanmaku(item, index, signal, { ...request, hints: latestHints.current })
         );
         if (!live()) return;
         const { selection, comments, choices } = result;
@@ -300,8 +305,11 @@ export function useEpisodeDanmaku({
     [visit, index, cancel, filter, player, plugin, settings]
   );
 
+  // 换源搜索可能晚于播放器就绪。同一集内只重验自动匹配或所选源，不打断手选分集和 XML。
+  const checkedHints = useRef(hintKey);
   useCommitEffect(() => {
     active.current = visit;
+    checkedHints.current = JSON.stringify(latestHints.current);
     if (intent.current?.visit !== visit) intent.current = null;
     const ready =
       owner &&
@@ -323,6 +331,16 @@ export function useEpisodeDanmaku({
       cancel();
     };
   }, [owner, visit, run, cancel, player, plugin]);
+
+  useCommitEffect(() => {
+    if (checkedHints.current === hintKey) return;
+    checkedHints.current = hintKey;
+    next.current?.abort();
+    next.current = null;
+    const request = intent.current?.request;
+    if (request?.manual || request?.upload) return;
+    if (owner && visit.scope && active.current === visit) void run(request);
+  }, [hintKey, owner, visit, run]);
 
   const select = useCallback(
     (request: PlaybackRequest) => {
@@ -379,6 +397,7 @@ export function useEpisodeDanmaku({
       next.current = controller;
       void resolveDanmaku(item, i, controller.signal, {
         background: true,
+        hints: latestHints.current,
       }).catch(() => undefined);
     },
     [player]

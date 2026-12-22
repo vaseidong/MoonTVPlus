@@ -60,6 +60,8 @@ import {
   resolveEpisodeIndexForLine,
 } from '@/lib/tvbox-bridge.shared';
 import type { SearchResult } from '@/lib/types';
+import { isVariety } from '@/lib/variety';
+import { varietyGuide } from '@/lib/variety-guide';
 import { useTVFavorite } from '@/hooks/useTVFavorite';
 
 import { scrollTVPlayerControlIntoView } from '@/components/tv/player/focus';
@@ -686,7 +688,8 @@ function TVPlayClient() {
     spawnedDanmakuRef.current.clear();
     lastDanmakuTimeRef.current = timeRef.current.current;
     if (danmakuEnabled && !loading && detail?.title) {
-      resolveDanmaku(detail, episodeIndex, signal, { tv: true })
+      const hints = isVariety(detail) ? varietyGuide(detail, sources).hints : undefined;
+      resolveDanmaku(detail, episodeIndex, signal, { tv: true, hints })
         .then(({ comments }) => {
           if (signal.aborted || !comments?.length) return;
           lastDanmakuTimeRef.current = Math.max(
@@ -702,7 +705,7 @@ function TVPlayClient() {
         });
     }
     return () => controller.abort();
-  }, [danmakuEnabled, detail, episodeIndex, loading]);
+  }, [danmakuEnabled, detail, episodeIndex, loading, sources]);
 
   useEffect(() => {
     if (!danmakuEnabled || danmakuItems.length === 0) {

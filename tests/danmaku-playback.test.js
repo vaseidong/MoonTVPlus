@@ -77,6 +77,41 @@ function directory(search, lookup) {
   return calls;
 }
 
+test('同季日期正片只向唯一核实的期号请求评论，手选源、预载和 TV 也复核', async () => {
+  const item = { ...video, episodes_titles: ['第20261010期', '第20261010期捣蛋', '第20261011期'] };
+  const hints = [{date:'20261010',issue:1,part:'上'}, null, {date:'20261011',issue:1,part:'下'}];
+  const other = { ...source, animeId: 10, animeTitle: '出游 第4季(2026)【综艺】from 360' };
+  const broken = ['第1期上', '第2期上', '第1期下'].map((t,i) => ({episodeId: 51+i, episodeTitle:`${t}：旅途 2026-10-10期`}));
+  for (const list of [[source, other], [other, source]]) {
+    const calls = directory(() => list, id => id === 9 ? { ...source, episodes } : { ...other, episodes: broken });
+    for (const [i, opts, id] of [[0, {}, 22], [2, {tv:true}, 23], [2, {background:true}, 23]]) {
+      expect((await play(i, { ...opts, hints }, item)).selection?.episodeId).toBe(id);
+      expect(calls.splice(0).filter(s => s.startsWith('episodeId='))).toEqual([`episodeId=${id}`]);
+    }
+    expect((await play(0, { source: other, hints }, item)).comments).toBeUndefined();
+    expect((await play(1, { source, hints }, item)).comments).toBeUndefined();
+    expect(calls.some(s => s.startsWith('episodeId='))).toBe(false);
+  }
+  const calls = directory(() => [source, other], id => ({ ...(id === 9 ? source : other), episodes }));
+  expect((await play(0, { hints }, item)).choices).toHaveLength(2);
+  expect((await play(2, { background:true, hints }, item)).comments).toBeUndefined();
+  expect(calls.some(s => s.startsWith('episodeId='))).toBe(false);
+  expect((await play(0, { source, hints }, item)).selection.episodeId).toBe(22);
+  expect((await play(2, { hints }, item)).selection.episodeId).toBe(23);
+});
+
+test('日期映射核验多个精确源时，另一个目录失效不能算唯一命中', async () => {
+  const item = { ...video, episodes_titles: ['第20261010期', '第20261010期捣蛋', '第20261011期'] };
+  const hints = [{date:'20261010',issue:1,part:'上'}, null, {date:'20261011',issue:1,part:'下'}];
+  const other = { ...source, animeId: 10 };
+  const calls = directory(() => [source, other], id => id === 9 ? { ...source, episodes } : null);
+  expect((await play(0, { hints }, item)).choices).toHaveLength(2);
+  for (const opts of [{tv:true}, {background:true}]) {
+    expect((await play(0, {...opts, hints}, item)).comments).toBeUndefined();
+  }
+  expect(calls.some(s => s.startsWith('episodeId='))).toBe(false);
+});
+
 test('完整标题命中年号时先核多期目录，切集中段和预载按身份取评论', async () => {
   const calls = directory(() => [{...source, animeTitle: '出游第三季(2025)'}, annual], () => ({ ...annual, episodes: datedEpisodes }));
   for (const [i, opts, id] of [[0, {}, 42], [1, { background: true }, 43], [2, { tv: true }, 41]]) {

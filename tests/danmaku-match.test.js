@@ -25,6 +25,44 @@ const catalog = (titles, animeTitle = source) => ({
 });
 const match = (v, d, i = 0) => matchDanmakuEpisode(v, i, d)?.episodeId ?? null;
 
+test('同季其他片源明示日期与期号时按分段匹配，不按顺序猜集', () => {
+  const v = video(['第20261010期', '第20261010期纯享', '第20261010期捣蛋', '第20261011期', '20261017上']);
+  const d = catalog(['【qq】第1期下：相聚', '第2期上', '第1期加更', '第1期上：出发']);
+  const hints = [
+    { date: '20261010', issue: 1, part: '上' }, null, null,
+    { date: '20261011', issue: 1, part: '下' }, { date: '20261017', issue: 2, part: '上' },
+  ];
+  const mapped = (i, list = d, item = v) => matchDanmakuEpisode(item, i, list, undefined, hints)?.episodeId ?? null;
+  expect(v.episodes.map((_, i) => mapped(i))).toEqual([4, null, null, 1, 2]);
+  expect(match(v, d)).toBeNull();
+  expect(mapped(0, catalog(['第1期上', '第1期上']))).toBeNull();
+  expect(mapped(0, catalog(['第1期', '第1期下', '第1期上加更']))).toBeNull();
+  expect(mapped(0, catalog(['第1期上：出发 2026-10-11期']))).toBeNull();
+  expect(mapped(0, catalog(['第2期上：甲 2026-10-10期', '第1期上：乙 2026-10-10期']))).toBeNull();
+  expect(mapped(0, d, video(['第20261010期', '第1期上']))).toBeNull();
+  expect(mapped(0, d, video(['第20261010期下']))).toBeNull();
+  expect(mapped(0, d, video(['第20261011期']))).toBeNull();
+  expect(mapped(0, d, video(['第20261010期纯享']))).toBeNull();
+  expect(mapped(0, catalog(['第1期上'], '旅行(2026)【综艺】'))).toBeNull();
+  expect(mapped(0, catalog(['第1期上：直播回放']))).toBeNull();
+  expect(mapped(0, catalog(['第1期上：捣蛋版']))).toBeNull();
+  expect(mapped(0, catalog(['第1期上：出发 2026-02-31期']))).toBeNull();
+  expect(mapped(0, catalog(['第1期上：出发 2026-10-10期 2026-10-11期']))).toBeNull();
+  expect(mapped(0, catalog(['第1期上：出发 2026-10-10期']))).toBe(1);
+  // 原来可用的纯日期一对一匹配仍有效；有另一条同日可能分段或同一期时不猜。
+  expect(mapped(0, catalog(['第20261010期']))).toBe(1);
+  expect(mapped(0, catalog(['第20261010期', '第1期上']))).toBeNull();
+  expect(mapped(0, catalog(['第20261010期', '第20261010期下']))).toBeNull();
+  expect(mapped(0, catalog(['第20261010期下']))).toBeNull();
+  expect(mapped(0, catalog(['第20261010期', '第20261010期纯享']))).toBe(1);
+  const halves = ['第1期上：出发 2026-10-10期', '第1期下：返程 2026-10-10期'];
+  for (const list of [halves, [...halves].reverse()]) {
+    expect(mapped(0, catalog(list))).toBeNull();
+    expect(mapped(0, catalog(list), video(['第20261010期上']))).toBe(list.indexOf(halves[0])+1);
+  }
+  expect(mapped(0, catalog([halves[0], '第2期：返程 2026-10-10期']), video(['第20261010期上']))).toBeNull();
+});
+
 test('十期上下、加更、还有加更按期号和版本匹配，不取同号首项', () => {
   const labels = Array.from({ length: 10 }, (_, i) =>
     ['上', '下', '加更', '还有加更'].map((s) => `第${i + 1}期${s}`)

@@ -98,8 +98,9 @@ import { parseSeasonFromTitle } from '@/lib/season-parser';
 import type { VarietyGroup } from '@/lib/variety';
 import {
   isVariety, matchVariety, sameSeasonTitle, stepEpisode, varietyProgressKey,
-  varietyRecordIndex, varietyRows,
+  varietyRecordIndex,
 } from '@/lib/variety';
+import { varietyGuide } from '@/lib/variety-guide';
 import { VarietyPicker, type VarietyPrompt } from '@/components/VarietyList';
 import {
   convertSubtitleFileToVttObjectUrl,
@@ -935,9 +936,11 @@ function PlayPageClient() {
     searchParams.get('year') || ''
   );
 
-  // 综艺目录由片源决定；不要把外部标题按数组位置覆盖到回顾、正片和加更上。
-  const variety = useMemo(() => detail && !isDirectPlay && isVariety(detail)
-    ? varietyRows(detail) : null, [detail, isDirectPlay]);
+  const [availableSources, setAvailableSources] = useState<SearchResult[]>([]);
+  // 选集、连播和弹幕共用同一份已核实的目录，不改原名或下标。
+  const guide = useMemo(() => detail && !isDirectPlay && isVariety(detail)
+    ? varietyGuide(detail, availableSources) : null, [detail, isDirectPlay, availableSources]);
+  const variety = guide?.rows ?? null;
   const [varietyGroup, setVarietyGroup] = useState<VarietyGroup>('全部');
   const [varietyPrompt, setVarietyPrompt] = useState<VarietyPrompt | null>(null);
   const varietySwitchPending = useRef(false);
@@ -1093,7 +1096,7 @@ function PlayPageClient() {
     attach: attachDanmaku, detach: detachDanmaku, dismiss: dismissDanmakuSources,
     preload: preloadNextEpisodeDanmaku,
   } = useEpisodeDanmaku({
-    video: danmakuVideo, index: currentEpisodeIndex, player: artPlayerRef,
+    video: danmakuVideo, index: currentEpisodeIndex, player: artPlayerRef, hints: guide?.hints,
     plugin: danmakuPluginRef, settings: danmakuSettingsRef, filter: danmakuFilterConfigRef,
   });
 
@@ -1884,7 +1887,6 @@ function PlayPageClient() {
   const playbackRateRestoreWindowUntilRef = useRef<number>(0);
 
   // 换源相关状态
-  const [availableSources, setAvailableSources] = useState<SearchResult[]>([]);
   const setSearchedSources = useCallback((sources: SearchResult[]) => {
     setAvailableSources(() =>
       mergeTVBoxBridgePlaybackSources(sources, detailRef.current)

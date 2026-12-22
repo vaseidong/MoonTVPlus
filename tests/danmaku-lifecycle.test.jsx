@@ -266,6 +266,28 @@ test('网络失败后可重试，切集不再显示错误；预加载遵守实�
   expect(pending[3].request.background).toBe(true);
 });
 
+test('换源目录后到时重新核对，等值目录不重载，迟到的旧请求不能覆盖；预载用同一映射', async () => {
+  const { result, args, rerender } = setup();
+  const v = { ...video, year:'2026', type_name:'综艺', episodes_titles:['第20261010期', '第20261011期'] };
+  const hints = [{date:'20261010',issue:1,part:'上'}, {date:'20261011',issue:1,part:'下'}];
+  rerender({...args, video:v});
+  rerender({...args, video:v, hints});
+  expect(pending[1].signal.aborted).toBe(true);
+  expect(pending[2].request.hints).toEqual(hints);
+  await finish(2, resultFor(11));
+  await finish(1, resultFor(99));
+  rerender({...args, video:v, hints:[...hints]});
+  expect(result.current.selection.episodeId).toBe(11);
+  expect(pending).toHaveLength(3);
+  act(() => result.current.preload(1));
+  expect(pending[3].request).toMatchObject({ background:true, hints });
+  act(() => result.current.select({manual:resultFor(12).selection}));
+  await finish(4, resultFor(12));
+  rerender({...args, video:v, hints:['blocked',null]});
+  expect(result.current.selection.episodeId).toBe(12);
+  expect(pending).toHaveLength(5);
+});
+
 test('重渲染等值目录不反复开始加载；插件意外丢失也能退出加载', async () => {
   const { result, args, rerender } = setup();
   rerender({

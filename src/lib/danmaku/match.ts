@@ -1,8 +1,9 @@
-import { chineseNumberToInt, parseSeasonFromTitle } from '../season-parser';
-import type { SearchResult } from '../types';
-import { companionEdition, immersiveEdition, isVariety, varietyEpisode } from '../variety';
 import { cleanEpisodeDisplayName } from './format';
 import type { DanmakuAnime, DanmakuBangumi, DanmakuEpisode } from './types';
+import { chineseNumberToInt, parseSeasonFromTitle } from '../season-parser';
+import type { SearchResult } from '../types';
+import { companionEdition, immersiveEdition, isVariety, splitBroadcastDate, varietyEpisode } from '../variety';
+import type { VarietyHints } from '../variety-guide';
 
 type Catalog = Pick<DanmakuBangumi, 'animeTitle' | 'episodes'>;
 type Source = Pick<DanmakuAnime, 'animeTitle' | 'startDate'> &
@@ -117,7 +118,6 @@ function label(text: string) {
     .replace(/^(?:【[\w .+-]+】\s*)+/, '');
 }
 
-const dateToken = /第?(?:\d{4}|\d{2})[年./-]?\d{2}[月./-]?\d{2}日?期?/;
 const editionToken =
   /纯享|加更|加长|会员|特辑|回顾|花絮|预告|精简|精编|彩蛋|番外|抢先|先导|未播|直拍|特别版|特别篇|导演版|删减|合集/;
 
@@ -137,17 +137,16 @@ function varietyKey(raw: string, year: number | null) {
     if (explicit && explicit !== stamp) return null;
     text = explicit ? rest : stamp + rest;
   }
-  const { date } = varietyEpisode(text);
   // 日期可能附在简介末尾；简介里的数字与人名不是期号或版本。
-  const body = date ? text.replace(dateToken, '') : text;
-  if (date && varietyEpisode(body).date) return null;
+  const { date, withoutDate: body } = splitBroadcastDate(text);
+  if ((!date && body !== text) || (date && splitBroadcastDate(body).withoutDate !== body)) return null;
   const [head, ...description] = body.split(':');
   const row = varietyEpisode(head);
   const extra = description.join(':');
   if (
     invalidOrdinal(head) ||
     companionEdition.test(extra) ||
-    /加码|加碼/.test(extra) ||
+    /加码|加碼|直播回放|捣蛋(?:版|篇|$)/.test(extra) ||
     editionToken.test(extra) ||
     immersiveEdition.test(extra) ||
     /第[\d一二三四五六七八九十]+期/.test(extra)
@@ -276,7 +275,8 @@ export function matchDanmakuEpisode(
   video: SearchResult,
   index: number,
   catalog: Catalog,
-  source?: Source
+  source?: Source,
+  hints?: VarietyHints
 ): DanmakuEpisode | null {
   if (
     !Number.isInteger(index) ||
@@ -305,18 +305,43 @@ export function matchDanmakuEpisode(
       showInfo(video.title).year ||
       showInfo(catalog.animeTitle).year;
     const key = (title: string) => varietyKey(title, year);
-    const keys = titles.slice(0, video.episodes.length).map(key);
+    const raw = titles.slice(0, video.episodes.length).map(key);
+    const keys = raw.map((row, i) => {
+      const hint = hints?.[i];
+      if (!hint || !row || row.issue !== null || row.edition !== row.part) return row;
+      if (hint === 'blocked' || hint.date !== row.date || (row.part && row.part !== hint.part)) return null;
+      return { ...row, issue: hint.issue, part: hint.part, edition: hint.part };
+    });
     const current = keys[index];
     if (!current) return null;
     const candidates = episodes.map((e) => key(e.episodeTitle));
+    // 有的目录把同一天重复附在多期简介后。不能用补出的期号绕开日期歧义。
+    if (current !== raw[index] && candidates.some(other =>
+      other && other.edition === current.edition && other.issue !== null && other.date &&
+      ((other.issue === current.issue) !== (other.date === current.date))
+    )) return null;
+    // 两边原名都只有日期时，不因第三方补了「上/下」而破坏原有的一对一匹配。
+    // 同日另有分段、同一期另有候选则仍有歧义，不能优先取其中一条。
+    const original = raw[index];
+    const directDate = (other: VarietyKey) => original && !original.part &&
+      other?.issue === null && sameIssue(original, other);
+    const useOriginal = current !== original && candidates.some(directDate);
+    if (useOriginal && candidates.some(other => other && other.edition === other.part &&
+        !directDate(other) && (other.date === current.date || other.issue === current.issue))) return null;
+    const left = useOriginal ? raw : keys;
     const hits = candidates
-      .map((key, i) => (sameIssue(current, key) ? i : -1))
+      .map((key, i) => (sameIssue(left[index], key) ? i : -1))
       .filter((i) => i >= 0);
     if (hits.length !== 1) return null;
+    // 原名没有分段时，同日多段仍有歧义。原名有分段也不能忽略同日异期。
+    if (current !== original && candidates.some((other, i) =>
+      i !== hits[0] && other && other.edition === other.part && other.date === current.date &&
+      (!original?.part || !other.part || (other.issue !== null && other.issue !== current.issue))
+    )) return null;
     const found = candidates[hits[0]];
-    if (keys.filter((k) => sameIssue(k, found)).length !== 1) return null;
+    if (left.filter((k) => sameIssue(k, found)).length !== 1) return null;
     if ((tier === 'verify' || searchTier === 'verify') &&
-        !confirmsSeason(keys, candidates, year)) return null;
+        !confirmsSeason(left, candidates, year)) return null;
     return episodes[hits[0]];
   }
   if (

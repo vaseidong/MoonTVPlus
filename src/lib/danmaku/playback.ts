@@ -18,6 +18,7 @@ import type {
   DanmakuSelection,
 } from './types';
 import type { SearchResult } from '../types';
+import type { VarietyHints } from '../variety-guide';
 
 // 不保存播放链接。旧版「片名 + 下标」无法证明分集身份，不再读入。
 export function showScope(video: SearchResult) {
@@ -44,6 +45,7 @@ export function episodeScope(video: SearchResult, index: number) {
 type Source = Pick<DanmakuAnime, 'animeId' | 'animeTitle' | 'startDate'>;
 export type Catalog = { animeTitle: string; episodes: DanmakuEpisode[] };
 export type PlaybackRequest = {
+  hints?: VarietyHints;
   source?: DanmakuAnime;
   keyword?: string;
   manual?: DanmakuSelection;
@@ -113,8 +115,7 @@ async function selectedComments(
   return { selection, comments, catalog };
 }
 
-// 每次最多两次搜索；出现多个精确源时保留原选源交互。
-// 主题季等弱候选须检查目录，限制并行数，不能只取前几个来断言唯一。
+// 最多两次搜索。主题季和跨格式匹配须检查完整候选集，不能只取前几个来断言唯一。
 const MAX_CATALOG_CHECKS = 3;
 type Verified = { source: Source; catalog: Catalog; episode: DanmakuEpisode; keyword: string };
 
@@ -125,11 +126,12 @@ async function resolveSource(
   request: PlaybackRequest,
   preference: ReturnType<typeof readChoice>
 ): Promise<Verified | PlaybackResult> {
-  const inspect = async (source: Source, keyword: string) => {
+  // undefined 表示未能查到目录，null 才表示查过但没有唯一匹配。
+  const inspect = async (source: Source, keyword: string): Promise<Verified | null | undefined> => {
     const result = await getEpisodes(source.animeId, signal);
     const catalog = result.bangumi;
-    if (signal.aborted || !result.success || !catalog?.episodes?.length) return null;
-    const episode = matchDanmakuEpisode(video, index, catalog, source);
+    if (signal.aborted || !result.success || !catalog?.animeTitle || !catalog.episodes?.length) return undefined;
+    const episode = matchDanmakuEpisode(video, index, catalog, source, request.hints);
     return episode && validId(episode.episodeId) ? { source, catalog, episode, keyword } : null;
   };
   const preferred = request.source || preference?.source;
@@ -164,12 +166,19 @@ async function resolveSource(
     if (!candidates.length) continue;
     const ask = (choices: DanmakuAnime[]) =>
       request.tv || request.background ? {} : { choices, keyword };
-    if (exact.length > 1) return ask(exact);
+    // 仅有同季日期映射时才进一步核验多个精确源，不能因某个目录失败就把另一个当成唯一。
+    const hint = request.hints?.[index];
+    if (exact.length > 1 && (!hint || hint === 'blocked' || exact.length > MAX_CATALOG_CHECKS))
+      return ask(exact);
     const fallback = { candidates, keyword };
     if (candidates.length > MAX_CATALOG_CHECKS) return fallback;
-    const checked = await Promise.all(candidates.map((item) => inspect(item, keyword)));
+    const checked = await Promise.all(candidates.map((item) => {
+      const result = inspect(item, keyword);
+      return exact.length > 1 ? result.catch(() => undefined) : result;
+    }));
     if (signal.aborted) return {};
-    const hits = checked.filter((hit) => hit !== null);
+    if (exact.length > 1 && checked.includes(undefined)) return ask(exact);
+    const hits = checked.filter((hit): hit is Verified => !!hit);
     if (hits.length > 1) return ask(candidates.filter((_, i) => checked[i]));
     if (hits[0]) return hits[0];
     // 有对应作品但分集缺段或歧义时，交由用户确认，不从宽泛搜索猜集。
@@ -232,7 +241,7 @@ export async function resolveDanmaku(
         startDate: manual.startDate,
       };
       // 用户可指定任意单集；只有能独立验证为本集的选择才能成为整季偏好。
-      const verified = catalog && matchDanmakuEpisode(video, index, catalog, source);
+      const verified = catalog && matchDanmakuEpisode(video, index, catalog, source, request.hints);
       if (verified?.episodeId === manual.episodeId && verified.episodeTitle === manual.episodeTitle)
         saveChoice(show, { source, keyword: manual.searchKeyword });
     }
