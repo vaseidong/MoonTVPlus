@@ -18,6 +18,18 @@ export function loadStoredSeconds(key: string, fallback: number): number {
   return saved ?? fallback;
 }
 
+export function formatSeekDuration(seconds: number): string {
+  const normalized = normalizeStoredSeconds(seconds) ?? 1;
+  if (normalized >= 60) {
+    const minutes = Math.floor(normalized / 60);
+    const remainingSeconds = normalized % 60;
+    return remainingSeconds
+      ? `${minutes}分${remainingSeconds}秒`
+      : `${minutes}分钟`;
+  }
+  return `${normalized}秒`;
+}
+
 export function calculateSeekTime(
   currentTime: number,
   duration: number,
@@ -27,8 +39,5 @@ export function calculateSeekTime(
   const upperBound = Number.isFinite(duration)
     ? Math.max(0, duration)
     : Infinity;
-  return Math.max(
-    0,
-    Math.min(upperBound, currentTime + direction * seconds)
-  );
+  return Math.max(0, Math.min(upperBound, currentTime + direction * seconds));
 }

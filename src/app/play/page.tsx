@@ -81,6 +81,7 @@ import {
   calculateSeekTime,
   DEFAULT_QUICK_FORWARD_SECONDS,
   DEFAULT_SEEK_STEP_SECONDS,
+  formatSeekDuration,
   loadStoredSeconds,
   normalizeStoredSeconds,
   QUICK_FORWARD_STORAGE_KEY,
@@ -92,7 +93,7 @@ import {
   setRecommendationCache,
 } from '@/lib/recommendations/cache';
 import { getIndexedDBVideoPlaybackUrl } from '@/lib/indexeddb-video-cache';
-import { playerGestures } from '@/lib/player-gestures';
+import { createPlayerGestures } from '@/lib/player-gestures';
 import { watchWebOrientation } from '@/lib/player-orientation';
 import { parseSeasonFromTitle } from '@/lib/season-parser';
 import type { VarietyGroup } from '@/lib/variety';
@@ -245,6 +246,7 @@ const PLAY_SHORTCUT_GROUPS = [
     items: [
       { keys: ['空格'], description: '播放 / 暂停' },
       { keys: ['←', '→'], description: '快退 / 快进（快进/倒退时间）' },
+      { keys: ['双击画面左 / 右'], description: '快退 / 快进（快进/倒退时间）' },
       { keys: ['P'], description: '快捷快进' },
       { keys: ['↑', '↓'], description: '音量增加 / 减少' },
       { keys: ['F'], description: '切换全屏' },
@@ -1838,14 +1840,8 @@ function PlayPageClient() {
     return true;
   };
 
-  const formatQuickForwardDuration = (seconds: number) => {
-    if (seconds >= 60) {
-      const minutes = Math.floor(seconds / 60);
-      const remainingSeconds = seconds % 60;
-      return remainingSeconds ? `${minutes}分${remainingSeconds}秒` : `${minutes}分钟`;
-    }
-    return `${seconds}秒`;
-  };
+  const formatQuickForwardDuration = (seconds: number) =>
+    formatSeekDuration(seconds);
 
   const seekQuickForward = () => {
     const player = artPlayerRef.current;
@@ -7583,7 +7579,9 @@ function PlayPageClient() {
             },
           },
           plugins: [
-            playerGestures,
+            createPlayerGestures({
+              getSeekStep: () => seekStepSecondsRef.current,
+            }),
             ...(isPlaybackThumbnailDisabled()
               ? []
               : [
@@ -7918,7 +7916,7 @@ function PlayPageClient() {
                 container.innerHTML = `
                   <div role="dialog" aria-modal="true" style="width: min(360px, 100%); background: #1f2937; color: #fff; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 20px; box-shadow: 0 16px 48px rgba(0,0,0,.45);">
                     <div style="font-size: 17px; font-weight: 600; margin-bottom: 8px;">快进/倒退时间</div>
-                    <div style="color: #9ca3af; font-size: 13px; line-height: 1.5; margin-bottom: 16px;">设置左右方向键快进 / 快退的时间。</div>
+                    <div style="color: #9ca3af; font-size: 13px; line-height: 1.5; margin-bottom: 16px;">设置左右方向键与双击画面两侧快进 / 快退的时间。</div>
                     <label for="seek-step-input" style="display: block; color: #d1d5db; font-size: 13px; margin-bottom: 6px;">时长（秒）</label>
                     <input id="seek-step-input" type="number" min="1" step="1" value="${seekStepSecondsRef.current}" style="box-sizing: border-box; width: 100%; height: 40px; padding: 0 10px; border: 1px solid #4b5563; border-radius: 6px; background: #111827; color: #fff; font-size: 14px; outline: none;" />
                     <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px;">
