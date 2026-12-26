@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Moon } from 'lucide-react';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 
@@ -25,19 +25,27 @@ export default async function SpecialPage() {
     <main className='app-shell min-h-screen'>
       <section className='mx-auto flex min-h-screen w-full max-w-xl items-center px-5 py-10'>
         <div className='library-dialog w-full p-6 sm:p-8'>
-          <h1 className='text-2xl font-semibold tracking-tight text-gray-900 dark:text-white'>
-            特殊源
-          </h1>
-
-          <div className='mt-8 flex items-center justify-between rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-white/10 dark:bg-white/[0.03]'>
+          <div className='flex items-center gap-3'>
+            <span className='inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--selection)] text-[var(--app-accent)]'>
+              <Moon className='h-5 w-5' aria-hidden='true' />
+            </span>
             <div>
-              <div className='text-sm text-gray-600 dark:text-slate-400'>
-                本机状态
-              </div>
-              <div className='mt-1 text-lg font-medium text-gray-900 dark:text-white'>
+              <h1 className='text-2xl font-semibold tracking-tight text-[var(--app-text)]'>
+                月之暗面
+              </h1>
+              <p className='mt-0.5 text-xs text-[var(--app-muted)]'>
+                本机独立开关，仅对当前浏览器生效
+              </p>
+            </div>
+          </div>
+
+          <div className='mt-7 flex items-center justify-between rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-soft)] p-4'>
+            <div>
+              <div className='text-sm text-[var(--app-muted)]'>本机状态</div>
+              <div className='mt-1 text-lg font-medium text-[var(--app-text)]'>
                 {enabled ? '已开启' : '已关闭'}
               </div>
-              <div className='mt-1 text-xs text-gray-500 dark:text-slate-500'>
+              <div className='mt-1 text-xs text-[var(--app-muted)]'>
                 已标记特殊源 {specialCount} 个
               </div>
             </div>
@@ -45,18 +53,26 @@ export default async function SpecialPage() {
             <SpecialSourceToggle initialEnabled={enabled} />
           </div>
 
-          <p className='mt-4 text-xs leading-5 text-gray-500 dark:text-slate-500'>
+          <p className='mt-4 text-xs leading-5 text-[var(--app-muted)]'>
             此开关对 TVBox、OrionTV、WebTV 渠道无效，这些渠道始终无法使用特殊源。
           </p>
 
-          <div className='mt-8 flex flex-col gap-3 sm:flex-row'>
+          <div className='mt-7 flex flex-col gap-3 sm:flex-row'>
+            <Link
+              href='/'
+              className='inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] px-4 py-3 text-sm font-medium text-[var(--app-muted)] transition hover:border-[var(--app-accent)] hover:text-[var(--app-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-focus)]'
+            >
+              <ArrowLeft className='h-4 w-4' aria-hidden='true' />
+              返回首页
+            </Link>
             {enabled ? (
               <Link
                 href={SPECIAL_SOURCE_PATH}
-                className='inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-brass-600 px-4 py-3 text-sm font-medium text-white transition hover:bg-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-400'
+                className='app-primary inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-focus)]'
               >
-                <Search className='h-4 w-4' />
-                前往里世界
+                <Moon className='h-4 w-4' aria-hidden='true' />
+                前往月之暗面
+                <ArrowRight className='h-4 w-4' aria-hidden='true' />
               </Link>
             ) : (
               <button
@@ -64,10 +80,10 @@ export default async function SpecialPage() {
                 disabled
                 aria-disabled='true'
                 title='请先打开上方开关'
-                className='inline-flex flex-1 cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-gray-200 px-4 py-3 text-sm font-medium text-gray-400 opacity-60 dark:bg-white/10 dark:text-slate-500'
+                className='inline-flex flex-1 cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-soft)] px-4 py-3 text-sm font-medium text-[var(--app-muted)] opacity-60'
               >
-                <Search className='h-4 w-4' />
-                前往里世界
+                <Moon className='h-4 w-4' aria-hidden='true' />
+                前往月之暗面
               </button>
             )}
           </div>

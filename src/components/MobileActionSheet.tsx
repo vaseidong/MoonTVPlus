@@ -27,6 +27,8 @@ interface MobileActionSheetProps {
   origin?: 'vod' | 'live';
   onPosterClick?: () => void; // 海报点击回调
   description?: string; // 标题下方描述文案
+  posterAspect?: 'portrait' | 'landscape'; // 缩略图比例
+  surface?: 'default' | 'app'; // 面板配色模式
 }
 
 const MobileActionSheet: React.FC<MobileActionSheetProps> = ({
@@ -44,6 +46,8 @@ const MobileActionSheet: React.FC<MobileActionSheetProps> = ({
   origin = 'vod',
   onPosterClick,
   description = '选择操作',
+  posterAspect = 'portrait',
+  surface = 'default',
 }) => {
   const [isVisible, setIsVisible] = useState(false);
   const [isAnimating, setIsAnimating] = useState(false);
@@ -139,7 +143,8 @@ const MobileActionSheet: React.FC<MobileActionSheetProps> = ({
         body.style.paddingRight = originalBodyStyle.paddingRight;
         body.style.overflow = originalBodyStyle.overflow;
 
-        // 使用 requestAnimationFrame 确保样式恢复后再滚动
+        // 先同步恢复滚动位置，避免紧接着打开其他浮层时读到 0
+        window.scrollTo(scrollX, scrollY);
         requestAnimationFrame(() => {
           window.scrollTo(scrollX, scrollY);
         });
@@ -289,7 +294,11 @@ const MobileActionSheet: React.FC<MobileActionSheetProps> = ({
 
       {/* 操作表单 */}
       <div
-        className="relative w-full max-w-lg mx-4 mb-4 bg-white dark:bg-gray-900 rounded-2xl shadow-2xl transition-all duration-200 ease-out"
+        className={`relative w-full max-w-lg mx-4 mb-4 rounded-2xl shadow-2xl transition-all duration-200 ease-out ${
+          surface === 'app'
+            ? 'bg-[var(--app-surface)] text-[var(--app-text)] border border-[var(--app-border)]'
+            : 'bg-white dark:bg-gray-900'
+        }`}
         onTouchMove={(e) => {
           // 允许操作表单内部滚动，阻止事件冒泡到外层
           e.stopPropagation();
@@ -306,20 +315,44 @@ const MobileActionSheet: React.FC<MobileActionSheetProps> = ({
         }}
       >
         {/* 头部 */}
-        <div className="flex items-center justify-between p-4 border-b border-gray-100 dark:border-gray-800">
+        <div
+          className={`flex items-center justify-between p-4 border-b ${
+            surface === 'app'
+              ? 'border-[var(--app-border)]'
+              : 'border-gray-100 dark:border-gray-800'
+          }`}
+        >
           <div className="flex items-center gap-3 flex-1 min-w-0">
             {poster && (
               <div
-                className="relative w-12 h-16 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 flex-shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+                className={`relative rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 flex-shrink-0 cursor-pointer hover:opacity-90 transition-opacity ${
+                  posterAspect === 'landscape' ? 'w-20 h-12' : 'w-12 h-16'
+                }`}
+                role={onPosterClick ? 'button' : undefined}
+                tabIndex={onPosterClick ? 0 : undefined}
+                aria-label={onPosterClick ? '查看封面大图' : undefined}
+                title={onPosterClick ? '点击查看封面大图' : undefined}
                 onClick={(e) => {
                   e.stopPropagation();
                   onPosterClick?.();
                 }}
+                onKeyDown={
+                  onPosterClick
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onPosterClick();
+                        }
+                      }
+                    : undefined
+                }
               >
                 <Image
                   src={poster}
                   alt={title}
                   fill
+                  referrerPolicy="no-referrer"
                   className={origin === 'live' ? 'object-contain' : 'object-cover'}
                   loading="lazy"
                 />

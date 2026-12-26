@@ -13,6 +13,7 @@ export type Film = {
   index?: number;
   play_time?: number;
   total_time?: number;
+  save_time?: number;
 };
 export const keyOf = (f: Pick<Film, 'source' | 'id'>) => `${f.source}+${f.id}`;
 

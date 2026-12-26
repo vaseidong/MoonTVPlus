@@ -29,14 +29,16 @@ export default function SpecialSourceToggle({
     const next = !enabled;
     setSpecialSourceEnabledOnDevice(next);
     setEnabled(next);
-    // 刷新后状态文案与「前往里世界」按钮一起更新
+    // 刷新后状态文案与「前往月之暗面」按钮一起更新
     router.refresh();
   };
 
   const track = `relative inline-flex h-8 w-14 items-center rounded-full p-1 transition-colors ${
-    enabled ? 'bg-rose-600' : 'bg-gray-300 dark:bg-slate-700'
+    enabled
+      ? 'bg-[var(--app-accent)]'
+      : 'bg-gray-300 dark:bg-slate-700'
   }`;
-  const thumb = `h-6 w-6 rounded-full bg-white transition-transform ${
+  const thumb = `h-6 w-6 rounded-full bg-white shadow-sm transition-transform ${
     enabled ? 'translate-x-6' : 'translate-x-0'
   }`;
 
@@ -48,7 +50,7 @@ export default function SpecialSourceToggle({
       aria-checked={enabled}
       aria-label={enabled ? '特殊源入口已开启' : '特殊源入口已关闭'}
       title='点击切换本机的特殊源入口'
-      className={`${track} focus:outline-none focus:ring-2 focus:ring-rose-400 focus:ring-offset-2`}
+      className={`${track} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-focus)] focus-visible:ring-offset-2`}
     >
       <span className={thumb} />
     </button>

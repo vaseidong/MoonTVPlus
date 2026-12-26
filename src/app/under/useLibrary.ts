@@ -117,21 +117,28 @@ export function useLibrary(initial: string) {
     [failure, setFailure] = useState('');
   const [active, setActive] = useState(false),
     [loading, setLoading] = useState(true),
+    [chartsLoading, setChartsLoading] = useState(false),
     [searching, setSearching] = useState(false),
     [rolling, setRolling] = useState(false);
   const [retry, setRetry] = useState(0),
     [roll, setRoll] = useState(0),
-    [partial, setPartial] = useState(false);
+    [searchTick, setSearchTick] = useState(0),
+    [failedCount, setFailedCount] = useState(0),
+    [searchProgress, setSearchProgress] = useState({ done: 0, total: 0 });
   const [records, setRecords] = useState<Record<string, PlayRecord>>({}),
     [stars, setStars] = useState<Record<string, Favorite>>({});
   const [personalReady, setPersonalReady] = useState(false);
   const home = useRef(0),
     restore = useRef<number | null>(null),
-    resumed = useRef(false);
+    resumed = useRef(false),
+    initialRef = useRef(initial),
+    chartsRequested = useRef(false);
   const { page, q, round, limit, latest, random, results, charts } = view;
   useEffect(() => {
-    if (!keys.length || q || charts) return;
+    if (!keys.length || q || charts || chartsRequested.current) return;
+    chartsRequested.current = true;
     const ctrl = new AbortController();
+    setChartsLoading(true);
     void fetchWithAuth('/api/under', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mode: 'charts' }), signal: ctrl.signal, cache: 'no-store',
@@ -140,8 +147,13 @@ export function useLibrary(initial: string) {
       const next = await r.json();
       if (!ctrl.signal.aborted && Array.isArray(next.popular) && Array.isArray(next.recent))
         setView((v) => ({ ...v, charts: next }));
-    }).catch(() => undefined);
-    return () => ctrl.abort();
+    }).catch(() => undefined).finally(() => {
+      if (!ctrl.signal.aborted) setChartsLoading(false);
+    });
+    return () => {
+      ctrl.abort();
+      chartsRequested.current = false;
+    };
   }, [keys, q, charts]);
   const update = (patch: Partial<View>) => setView((v) => ({ ...v, ...patch }));
   const live = useRef(defaults);
@@ -202,8 +214,26 @@ export function useLibrary(initial: string) {
       expires: Date.now() + 600000,
     };
   }
+  function syncUrlQuery(term: string) {
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      if (term) url.searchParams.set('q', term);
+      else url.searchParams.delete('q');
+      const nextHref = url.pathname + url.search + url.hash;
+      const currHref =
+        window.location.pathname +
+        window.location.search +
+        window.location.hash;
+      if (nextHref !== currHref) {
+        window.history.pushState({ underQ: term }, '', nextHref);
+      }
+    } catch {
+      /* 受限环境下忽略历史栈同步 */
+    }
+  }
   function search(input: string) {
-    const term = input.trim();
+    const term = input.trim().slice(0, 100);
     if (!q && term) home.current = position();
     if (term && prefs.remember)
       change({
@@ -212,9 +242,35 @@ export function useLibrary(initial: string) {
           20
         ),
       });
-    if (term !== q) update({ q: term, results: [] });
+    if (term !== q) {
+      syncUrlQuery(term);
+      update({ q: term, results: [] });
+    }
     requestAnimationFrame(() => scroll(term ? 0 : home.current));
   }
+  useEffect(() => {
+    const onPopState = () => {
+      const nextQ = (
+        new URLSearchParams(window.location.search).get('q') || ''
+      )
+        .trim()
+        .slice(0, 100);
+      setView((v) => {
+        if (v.q === nextQ) return v;
+        if (!v.q && nextQ) home.current = position();
+        return { ...v, q: nextQ, results: [] };
+      });
+      requestAnimationFrame(() => scroll(nextQ ? 0 : home.current));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+  useEffect(() => {
+    const nextQ = initial.trim().slice(0, 100);
+    if (nextQ === initialRef.current.trim().slice(0, 100)) return;
+    initialRef.current = initial;
+    setView((v) => (v.q === nextQ ? v : { ...v, q: nextQ, results: [] }));
+  }, [initial]);
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
@@ -251,6 +307,38 @@ export function useLibrary(initial: string) {
     ]).then(() => {
       if (!signal.aborted) setPersonalReady(true);
     });
+    const initQ = initialRef.current.trim().slice(0, 100);
+    const hasCachedCharts = !!(
+      back &&
+      back.account === account() &&
+      back.expires > Date.now() &&
+      back.view.charts
+    );
+    if (!initQ && !hasCachedCharts) {
+      chartsRequested.current = true;
+      setChartsLoading(true);
+      void fetchWithAuth('/api/under', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'charts' }),
+        signal,
+        cache: 'no-store',
+      })
+        .then(async (r) => {
+          if (!r.ok) return;
+          const next = await r.json();
+          if (
+            !signal.aborted &&
+            Array.isArray(next.popular) &&
+            Array.isArray(next.recent)
+          )
+            setView((v) => (v.charts ? v : { ...v, charts: next }));
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (!signal.aborted) setChartsLoading(false);
+        });
+    }
     request({ mode: 'sources' }, signal)
       .then(({ keys: list }) => {
         if (signal.aborted) return;
@@ -270,7 +358,13 @@ export function useLibrary(initial: string) {
           restore.current = back.y;
           resumed.current = true;
           setLoading(false);
-        } else setView((v) => ({ ...blank, q: v.q || initial.slice(0, 100) }));
+        } else {
+          setView((v) => ({
+            ...blank,
+            charts: v.charts,
+            q: v.q || initQ,
+          }));
+        }
         back = undefined;
         setKeys(list);
       })
@@ -282,10 +376,12 @@ export function useLibrary(initial: string) {
       });
     return () => {
       controller.abort();
+      chartsRequested.current = false;
       off1();
       off2();
     };
-  }, [retry, initial]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retry]);
   useEffect(() => {
     if (!keys.length) return;
     if (restore.current !== null) {
@@ -320,26 +416,40 @@ export function useLibrary(initial: string) {
   useEffect(() => {
     if (!keys.length || !q) {
       setSearching(false);
+      setFailedCount(0);
+      setSearchProgress({ done: 0, total: 0 });
       return;
     }
-    if (results.length) return;
+    if (results.length && searchTick === 0) return;
     const c = new AbortController();
     setSearching(true);
-    setPartial(false);
-    void batches(keys, 'search', q, 1, c.signal, (films) =>
-      setView((v) =>
-        v.q === q ? { ...v, results: v.results.concat(films) } : v
-      )
+    setFailedCount(0);
+    setSearchProgress({ done: 0, total: keys.length });
+    void batches(
+      keys,
+      'search',
+      q,
+      1,
+      c.signal,
+      (films) =>
+        setView((v) =>
+          v.q === q ? { ...v, results: v.results.concat(films) } : v
+        ),
+      (delta) =>
+        setSearchProgress((p) => ({
+          ...p,
+          done: Math.min(p.total, p.done + delta),
+        }))
     ).then((n) => {
       if (!c.signal.aborted) {
         setSearching(false);
-        setPartial(n > 0);
+        setFailedCount(n);
       }
     });
     return () => c.abort();
     // 结果分批返回不能重启同一次检索。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keys, q]);
+  }, [keys, q, searchTick]);
   useEffect(() => {
     if (!keys.length || !active || (!roll && random.length)) return;
     const c = new AbortController();
@@ -455,8 +565,11 @@ export function useLibrary(initial: string) {
     hits,
     failure,
     loading,
+    chartsLoading,
     searching,
-    partial,
+    searchProgress,
+    failedCount,
+    partial: failedCount > 0,
     rolling,
     nextPicks: () =>
       update({ round: round + 1, ranking: snapshot(watched, saved) }),
@@ -468,6 +581,10 @@ export function useLibrary(initial: string) {
     },
     activate: () => setActive(true),
     reroll: () => setRoll((n) => n + 1),
+    retrySearch: () => {
+      update({ results: [] });
+      setSearchTick((n) => n + 1);
+    },
     retry: () => {
       setKeys([]);
       setRetry((n) => n + 1);
@@ -480,7 +597,8 @@ async function batches(
   q: string,
   page: number,
   signal: AbortSignal,
-  accept: (films: Film[]) => void
+  accept: (films: Film[]) => void,
+  onProgress?: (delta: number) => void
 ) {
   let failures = 0;
   const task = async (sources: string[]) => {
@@ -492,6 +610,8 @@ async function batches(
       }
     } catch {
       failures += sources.length;
+    } finally {
+      if (!signal.aborted) onProgress?.(sources.length);
     }
   };
   for (let i = 0; i < keys.length && !signal.aborted; i += 8) {

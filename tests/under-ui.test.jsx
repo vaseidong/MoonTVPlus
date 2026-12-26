@@ -11,6 +11,7 @@ import {
 import UnderLibrary from '@/app/under/UnderLibrary';
 import {
   deleteFavorite,
+  deleteFavorites,
   deletePlayRecords,
   fetchWithAuth,
   getAllPlayRecords,
@@ -30,7 +31,13 @@ jest.mock('@/components/PageLayout', () => ({ children, headerAction }) => (
     {children}
   </>
 ));
-jest.mock('@/lib/utils', () => ({ processImageUrl: (x) => x }));
+jest.mock('@/lib/utils', () => ({
+  processImageUrl: (x) => x,
+  ensureBangumiImagePrimaryProbed: async () => true,
+  tryApplyDoubanImageFallback: () => false,
+  tryApplyBangumiImageFallback: () => false,
+  clearBangumiImageFallbackCacheIfFailed: () => false,
+}));
 jest.mock('@/lib/auth', () => ({
   getAuthInfoFromBrowserCookie: () => ({ username: 'test' }),
 }));
@@ -56,12 +63,14 @@ jest.mock('@/lib/db.client', () => ({
   },
   saveFavorite: jest.fn().mockResolvedValue(undefined),
   deleteFavorite: jest.fn().mockResolvedValue(undefined),
+  deleteFavorites: jest.fn().mockResolvedValue(undefined),
   deletePlayRecords: jest.fn().mockResolvedValue(undefined),
 }));
 
 beforeEach(() => {
   jest.clearAllMocks();
   localStorage.clear();
+  window.history.replaceState(null, '', '/under');
   window.scrollTo = jest.fn();
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -263,7 +272,10 @@ test('history and favorites share the same fixed controls outside the list', asy
     const close = within(dialog).getByLabelText('关闭');
     expect(list.contains(close)).toBe(false);
     expect(list.contains(within(dialog).getByLabelText('搜索' + name))).toBe(false);
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    fireEvent.click(within(dialog).getByText('管理'));
     expect(list.contains(within(dialog).getByText('全选'))).toBe(false);
+    expect(within(dialog).getAllByRole('checkbox').length).toBeGreaterThan(0);
     fireEvent.click(close);
   }
 });
@@ -302,7 +314,8 @@ test('saved films are only listed in the header dialog', async () => {
   expect(within(list).getByText('收藏测试')).toBeTruthy();
   expect(list.contains(within(dialog).getByLabelText('关闭'))).toBe(false);
   expect(list.contains(within(dialog).getByLabelText('搜索我的收藏'))).toBe(false);
-  expect(list.contains(within(dialog).getByText('全选'))).toBe(false);
+  expect(within(dialog).queryByRole('checkbox')).toBeNull();
+  expect(list.contains(within(dialog).getByText('管理'))).toBe(false);
   fireEvent.click(within(dialog).getByLabelText('关闭'));
   expect(screen.queryByText('收藏测试')).toBeNull();
 });
@@ -416,6 +429,8 @@ test('single page: scoped data, header favorites, search, source picker and resu
   const dialog = screen.getByRole('dialog');
   expect(dialog.querySelector('img')?.getAttribute('src')).toBe('/test.jpg');
   expect(dialog.textContent).toContain('收藏测试');
+  expect(screen.queryByLabelText('选择 收藏测试')).toBeNull();
+  fireEvent.click(within(dialog).getByText('管理'));
   fireEvent.click(screen.getByLabelText('选择 收藏测试'));
   expect(screen.getByText('移除 1')).toBeTruthy();
   fireEvent.change(filter, { target: { value: '未匹配' } });
@@ -447,4 +462,225 @@ test('single page: scoped data, header favorites, search, source picker and resu
   expect(fetchWithAuth.mock.calls.every(([url]) => url === '/api/under')).toBe(
     true
   );
+});
+
+test('search dropdown hides clear button when empty and supports / shortcut and keyboard arrows', async () => {
+  render(<UnderLibrary />);
+  await screen.findByText('抽取测试');
+  const input = screen.getByLabelText('搜索专区');
+  fireEvent.keyDown(window, { key: '/' });
+  expect(document.activeElement).toBe(input);
+  const form = within(screen.getByRole('search'));
+  expect(form.getByText('暂无搜索记录')).toBeTruthy();
+  expect(form.queryByText('清空')).toBeNull();
+
+  localStorage.setItem(
+    'under:v1:test',
+    JSON.stringify({ history: ['SONE-100', 'IPZZ-200'] })
+  );
+  fireEvent.blur(input);
+  const rerendered = render(<UnderLibrary />);
+  await rerendered.findByText('抽取测试');
+  const input2 = rerendered.getAllByLabelText('搜索专区')[1];
+  act(() => input2.focus());
+  fireEvent.keyDown(input2, { key: 'ArrowDown' });
+  fireEvent.keyDown(input2, { key: 'Enter' });
+  await waitFor(() =>
+    expect(window.location.search).toContain('q=SONE-100')
+  );
+});
+
+test('clicking outside focused search dismisses dropdown without playing underlying cards and syncs visualViewport offset', async () => {
+  const listeners = {};
+  const mockVV = {
+    offsetTop: 105,
+    height: 480,
+    addEventListener: jest.fn((ev, cb) => {
+      listeners[ev] = cb;
+    }),
+    removeEventListener: jest.fn((ev) => {
+      delete listeners[ev];
+    }),
+  };
+  const originalVV = window.visualViewport;
+  Object.defineProperty(window, 'visualViewport', {
+    value: mockVV,
+    configurable: true,
+  });
+  try {
+    const { container } = render(<UnderLibrary />);
+    await screen.findByText('抽取测试');
+
+    expect(document.documentElement.classList.contains('um-vv-shifted')).toBe(
+      true
+    );
+    expect(
+      document.documentElement.style.getPropertyValue('--um-vv-top')
+    ).toBe('105px');
+
+    const input = screen.getByLabelText('搜索专区');
+    act(() => input.focus());
+    expect(screen.getByText('暂无搜索记录')).toBeTruthy();
+
+    // 点击遮罩层：收起搜索下拉，不误播卡片
+    const backdrop = container.querySelector('.um-search-backdrop');
+    expect(backdrop).toBeTruthy();
+    fireEvent.mouseDown(backdrop);
+    fireEvent.click(backdrop);
+    expect(screen.queryByText('暂无搜索记录')).toBeNull();
+    expect(mockPush).not.toHaveBeenCalled();
+
+    // 模拟移动浏览器提前 blur 导致遮罩已卸载后，紧随其后的穿透点击落在卡片上也被拦截
+    act(() => input.focus());
+    const backdrop2 = container.querySelector('.um-search-backdrop');
+    fireEvent.touchStart(backdrop2);
+    fireEvent.blur(input);
+    const resumeCover = screen.getByLabelText('播放 续播测试');
+    fireEvent.click(resumeCover);
+    expect(mockPush).not.toHaveBeenCalled();
+
+    // 再次正常点击卡片即可播放
+    fireEvent.click(resumeCover);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  } finally {
+    Object.defineProperty(window, 'visualViewport', {
+      value: originalVV,
+      configurable: true,
+    });
+  }
+});
+
+test('search syncs URL query and browser popstate returns to library home', async () => {
+  render(<UnderLibrary />);
+  await screen.findByText('抽取测试');
+  fireEvent.change(screen.getByLabelText('搜索专区'), {
+    target: { value: 'abc123' },
+  });
+  fireEvent.submit(screen.getByRole('search'));
+  await screen.findByText('2 个片源');
+  expect(window.location.search).toBe('?q=abc123');
+
+  window.history.replaceState(null, '', '/under');
+  act(() => {
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await screen.findByText('为你推荐');
+  expect(screen.queryByText('返回片库')).toBeNull();
+});
+
+test('source picker uses compact dialog and management removal uses inline confirmation instead of window.confirm', async () => {
+  const confirmSpy = jest.spyOn(window, 'confirm').mockImplementation(() => true);
+  try {
+    render(<UnderLibrary />);
+    await screen.findByText('抽取测试');
+
+    // 顶栏收藏徽标 + 默认无复选框（点管理后开启多选，点完成退出）+ 内联确认删除
+    const favBtn = within(screen.getByRole('banner')).getByLabelText('我的收藏');
+    expect(favBtn.textContent).toContain('1');
+    fireEvent.click(favBtn);
+    const manageDialog = screen.getByRole('dialog', { name: '我的收藏' });
+    expect(within(manageDialog).queryByRole('checkbox')).toBeNull();
+    fireEvent.click(within(manageDialog).getByText('管理'));
+    expect(within(manageDialog).getByLabelText('选择 收藏测试')).toBeTruthy();
+    fireEvent.click(within(manageDialog).getByText('收藏测试'));
+    expect(mockPush).not.toHaveBeenCalled();
+    fireEvent.click(within(manageDialog).getByText('完成'));
+    expect(within(manageDialog).queryByRole('checkbox')).toBeNull();
+    fireEvent.click(within(manageDialog).getByText('管理'));
+    fireEvent.click(within(manageDialog).getByText('收藏测试'));
+    fireEvent.click(within(manageDialog).getByText('移除 1'));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    const confirmBar = within(manageDialog).getByRole('alertdialog', {
+      name: '确认移除',
+    });
+    fireEvent.click(within(confirmBar).getByText('确认移除'));
+    await waitFor(() => {
+      expect(deleteFavorites).toHaveBeenCalledWith(['a+100']);
+      expect(within(manageDialog).queryByRole('checkbox')).toBeNull();
+    });
+    fireEvent.click(within(manageDialog).getByText('收藏测试'));
+    expect(mockPush).toHaveBeenCalledWith(
+      expect.stringMatching(/special=1&source=a&id=100/)
+    );
+
+    // 搜索结果筛选与紧凑片源选择器
+    fireEvent.change(screen.getByLabelText('搜索专区'), {
+      target: { value: 'abc123' },
+    });
+    fireEvent.submit(screen.getByRole('search'));
+    const pickerBtn = await screen.findByText('2 个片源');
+    expect(screen.getByText('乙 (1)')).toBeTruthy();
+    fireEvent.click(pickerBtn);
+    const sourceDialog = screen.getByRole('dialog', { name: '选择片源' });
+    expect(sourceDialog.classList.contains('um-source-dialog')).toBe(true);
+    expect(within(sourceDialog).getByText('乙')).toBeTruthy();
+  } finally {
+    confirmSpy.mockRestore();
+  }
+});
+
+test('scrollable desktop row exposes step buttons and non-resume card context menu opens quick actions without delete record', async () => {
+  render(<UnderLibrary />);
+  await screen.findByText('抽取测试');
+  const cover = screen.getByLabelText('播放 续播测试');
+  const row = cover.closest('.um-row');
+  Object.defineProperties(row, {
+    clientWidth: { value: 600, configurable: true },
+    scrollWidth: { value: 1400, configurable: true },
+  });
+  fireEvent.scroll(row);
+  const nextBtn = screen.getByLabelText('向右滚动');
+  fireEvent.click(nextBtn);
+  expect(row.scrollLeft).toBeGreaterThan(0);
+
+  const pickCover = screen
+    .getByText('为你推荐')
+    .closest('section')
+    .querySelector('.um-cover');
+  expect(fireEvent.contextMenu(pickCover)).toBe(false);
+  expect(await screen.findByText('立即播放')).toBeTruthy();
+  expect(screen.queryByText('删除记录')).toBeNull();
+
+  // 从续播卡快捷菜单点击「查看封面」与点击缩略图均可打开全屏封面查看器
+  fireEvent.click(screen.getByText('立即播放'));
+  mockPush.mockClear();
+  expect(fireEvent.contextMenu(cover)).toBe(false);
+  fireEvent.click(await screen.findByText('查看封面'));
+  let viewer = await screen.findByRole('dialog', { name: '续播测试' });
+  expect(viewer.querySelector('img')?.getAttribute('src')).toBe('/history.jpg');
+  expect(mockPush).not.toHaveBeenCalled();
+  fireEvent.click(within(viewer).getByLabelText('关闭'));
+
+  expect(fireEvent.contextMenu(cover)).toBe(false);
+  fireEvent.click(await screen.findByLabelText('查看封面大图'));
+  viewer = await screen.findByRole('dialog', { name: '续播测试' });
+  expect(viewer.querySelector('img')?.getAttribute('src')).toBe('/history.jpg');
+  expect(mockPush).not.toHaveBeenCalled();
+
+  // 双指捏合放大到 200%，松手不误关闭，点击还原可回到 100%
+  fireEvent.touchStart(viewer, {
+    touches: [
+      { clientX: 100, clientY: 200 },
+      { clientX: 200, clientY: 200 },
+    ],
+  });
+  fireEvent.touchMove(viewer, {
+    touches: [
+      { clientX: 50, clientY: 200 },
+      { clientX: 250, clientY: 200 },
+    ],
+  });
+  fireEvent.touchEnd(viewer, { touches: [] });
+  expect(within(viewer).getByLabelText('还原缩放').textContent).toContain('200%');
+  fireEvent.click(viewer);
+  expect(screen.getByRole('dialog', { name: '续播测试' })).toBeTruthy();
+  fireEvent.click(within(viewer).getByLabelText('还原缩放'));
+  expect(within(viewer).getByLabelText('还原缩放').textContent).toContain('100%');
+
+  // 双击图片可快速放大与还原
+  const img = viewer.querySelector('img');
+  fireEvent.doubleClick(img, { clientX: 160, clientY: 160 });
+  expect(within(viewer).getByLabelText('还原缩放').textContent).toContain('250%');
+  fireEvent.doubleClick(img, { clientX: 160, clientY: 160 });
+  expect(within(viewer).getByLabelText('还原缩放').textContent).toContain('100%');
 });
