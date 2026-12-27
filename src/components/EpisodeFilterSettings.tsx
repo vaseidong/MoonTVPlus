@@ -285,13 +285,12 @@ export default function EpisodeFilterSettings({
 
       {/* 弹窗主体 */}
       <div
-        className="relative w-full bg-white dark:bg-gray-900 rounded-t-3xl shadow-2xl transition-all duration-300 ease-out max-h-[85vh] flex flex-col"
+        className="relative w-full max-w-2xl bg-white dark:bg-gray-900 rounded-t-3xl shadow-2xl transition-all duration-300 ease-out max-h-[85dvh] flex flex-col overflow-hidden"
         onTouchMove={(e) => {
           // 允许弹窗内部滚动，阻止事件冒泡到外层
           e.stopPropagation();
         }}
         style={{
-          marginBottom: 'calc(0rem + env(safe-area-inset-bottom))',
           willChange: 'transform, opacity',
           backfaceVisibility: 'hidden', // 避免闪烁
           transform: isAnimating
@@ -302,18 +301,20 @@ export default function EpisodeFilterSettings({
         }}
       >
         {/* 顶部拖拽指示器 */}
-        <div className="sticky top-0 z-10 bg-white dark:bg-gray-900 pt-3 pb-2">
+        <div className="flex-shrink-0 bg-white dark:bg-gray-900 pt-3 pb-2">
           <div className="flex justify-center">
             <div className="w-12 h-1.5 bg-gray-300 dark:bg-gray-600 rounded-full"></div>
           </div>
         </div>
 
         {/* 头部 */}
-        <div className="flex items-center justify-between px-4 pb-3 border-b border-gray-100 dark:border-gray-800">
+        <div className="flex-shrink-0 flex items-center justify-between px-4 pb-3 border-b border-gray-100 dark:border-gray-800">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
             集数屏蔽设置
           </h2>
           <button
+            type="button"
+            aria-label="关闭"
             onClick={onClose}
             className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors duration-150"
           >
@@ -322,7 +323,7 @@ export default function EpisodeFilterSettings({
         </div>
 
         {/* 内容区域 */}
-        <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 min-h-0">
+        <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-4 min-h-0">
           {/* 添加规则 */}
           <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 space-y-3">
             <div className="flex items-start justify-between gap-3 rounded-xl bg-white dark:bg-gray-700/60 border border-gray-200 dark:border-gray-600 px-4 py-3">
@@ -493,7 +494,10 @@ export default function EpisodeFilterSettings({
         </div>
 
         {/* 底部按钮 */}
-        <div className="sticky bottom-0 bg-white dark:bg-gray-900 border-t border-gray-100 dark:border-gray-800 px-4 py-4">
+        <div
+          className="flex-shrink-0 bg-white dark:bg-gray-900 border-t border-gray-100 dark:border-gray-800 px-4 pt-4"
+          style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
+        >
           <div className="flex gap-3">
             <button
               onClick={onClose}

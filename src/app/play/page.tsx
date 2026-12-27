@@ -2,7 +2,7 @@
 
 'use client';
 
-import { AlertCircle, ArrowLeft, Cloud, FileText, Heart, Keyboard, Link2, Loader2, Play, RefreshCw, Router, Search, Sparkles, Star, Users, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowUp, ChevronDown, ChevronUp, Cloud, ExternalLink, FileText, Heart, Keyboard, Link2, Loader2, MessageSquare, Play, RefreshCw, Router, Search, Sparkles, Star, Users, X } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Suspense,
@@ -94,7 +94,7 @@ import {
 } from '@/lib/recommendations/cache';
 import { getIndexedDBVideoPlaybackUrl } from '@/lib/indexeddb-video-cache';
 import { createPlayerGestures } from '@/lib/player-gestures';
-import { watchWebOrientation } from '@/lib/player-orientation';
+import { resetWebOrientation, syncWebOrientation, watchWebOrientation } from '@/lib/player-orientation';
 import { parseSeasonFromTitle } from '@/lib/season-parser';
 import type { VarietyGroup } from '@/lib/variety';
 import {
@@ -132,7 +132,13 @@ import AIComments from '@/components/AIComments';
 import CorrectDialog from '@/components/CorrectDialog';
 import DanmakuFilterSettings from '@/components/DanmakuFilterSettings';
 import DanmakuPanel from '@/components/DanmakuPanel';
-import DanmakuStatus, { DanmakuSourceOverlay } from '@/components/DanmakuStatus';
+import DanmakuStatus, { DanmakuSourceOverlay, PlayerFullscreenOverlay } from '@/components/DanmakuStatus';
+import {
+  DanmakuSettingsSheet,
+  ExternalPlayersSheet,
+  SecondsSettingSheet,
+  SkipConfigSheet,
+} from '@/components/PlayerMobileSheets';
 import DetailPanel from '@/components/DetailPanel';
 import DoubanComments from '@/components/DoubanComments';
 import DownloadEpisodeSelector from '@/components/DownloadEpisodeSelector';
@@ -482,8 +488,41 @@ function PlayPageClient() {
 
   // 网页全屏状态 - 控制导航栏的显示隐藏
   const [isWebFullscreen, setIsWebFullscreen] = useState(false);
+  // iOS PWA 自绘沉浸式全屏状态
+  const [isImmersiveFullscreenState, setIsImmersiveFullscreenState] = useState(false);
   // 原生全屏状态
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+
+  // 播放页移动端受控弹窗/抽屉与界面交互状态
+  const [showQuickForwardSheet, setShowQuickForwardSheet] = useState(false);
+  const [showSeekStepSheet, setShowSeekStepSheet] = useState(false);
+  const [showSkipConfigSheet, setShowSkipConfigSheet] = useState(false);
+  const [showDanmakuSettingsSheet, setShowDanmakuSettingsSheet] = useState(false);
+  const [showExternalPlayersSheet, setShowExternalPlayersSheet] = useState(false);
+  const [showAkaPopover, setShowAkaPopover] = useState(false);
+  const [showSourceQualityPopover, setShowSourceQualityPopover] = useState(false);
+  const [descExpanded, setDescExpanded] = useState(false);
+  const [doubanCommentsOpen, setDoubanCommentsOpen] = useState(true);
+  const [aiCommentsOpen, setAiCommentsOpen] = useState(true);
+  const [showBackToPlayer, setShowBackToPlayer] = useState(false);
+  const midPlayRecoveryRef = useRef<{ lastAt: number; attempts: number }>({
+    lastAt: 0,
+    attempts: 0,
+  });
+
+  useEffect(() => {
+    const onScroll = () => {
+      const y = document.body.scrollTop || window.scrollY;
+      setShowBackToPlayer(y > 680);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    document.body.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      document.body.removeEventListener('scroll', onScroll);
+    };
+  }, []);
 
   // 监听浏览器原生全屏事件
   useEffect(() => {
@@ -715,6 +754,9 @@ function PlayPageClient() {
       const saved = loadDanmakuDisplayState();
       return saved !== false; // null 或 true 都返回 true
     })()
+  );
+  const [danmakuVisibleState, setDanmakuVisibleState] = useState<boolean>(
+    () => danmakuDisplayStateRef.current
   );
 
   // 弹幕热力图完全禁用开关（默认不禁用，即启用热力图功能）
@@ -2106,13 +2148,58 @@ function PlayPageClient() {
     if (!wrap) return;
     wrap.classList.add('ios-pwa-immersive');
     document.body.style.overflow = 'hidden';
-    // 尺寸变了，催播放器重算（弹幕画布、Anime4K 画布都依赖 resize）
+    setIsImmersiveFullscreenState(true);
+    // 尺寸变了，催播放器重算（弹幕画布、Anime4K 画布及自动旋屏）
     window.dispatchEvent(new Event('resize'));
+    if (artPlayerRef.current) {
+      const { clientWidth, clientHeight } = document.documentElement;
+      syncWebOrientation(artPlayerRef.current, clientWidth, clientHeight);
+    }
   };
   const exitImmersiveFullscreen = () => {
     artRef.current?.parentElement?.classList.remove('ios-pwa-immersive');
     document.body.style.removeProperty('overflow');
+    setIsImmersiveFullscreenState(false);
+    if (artPlayerRef.current) {
+      resetWebOrientation(artPlayerRef.current);
+    }
     window.dispatchEvent(new Event('resize'));
+  };
+  // 统一退出全部全屏形态（原生 / 网页 / iOS PWA 沉浸式全屏），避免弹窗被压在底层或方向错乱
+  const exitAnyFullscreen = async (): Promise<boolean> => {
+    let exited = false;
+    const player = artPlayerRef.current;
+    if (isImmersiveFullscreen()) {
+      exitImmersiveFullscreen();
+      exited = true;
+    }
+    if (player?.fullscreenWeb) {
+      player.fullscreenWeb = false;
+      exited = true;
+    }
+    if (player?.fullscreen) {
+      player.fullscreen = false;
+      exited = true;
+    }
+    if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
+      const exitFn =
+        (document as any).exitFullscreen ||
+        (document as any).webkitExitFullscreen ||
+        (document as any).mozCancelFullScreen ||
+        (document as any).msExitFullscreen;
+      if (exitFn) {
+        try {
+          await exitFn.call(document);
+        } catch {
+          // ignore
+        }
+      }
+      exited = true;
+    }
+    if (exited) {
+      await new Promise((resolve) => setTimeout(resolve, 260));
+    }
+    return exited;
   };
   // 卸载兜底：用户在全屏里直接返回时，把 body 滚动锁和类名清掉
   useEffect(() => {
@@ -2552,7 +2639,9 @@ function PlayPageClient() {
         }
 
         if (item.action === 'upload') {
-          customSubtitleInputRef.current?.click();
+          void exitAnyFullscreen().then(() => {
+            customSubtitleInputRef.current?.click();
+          });
           return currentSubtitleLabelRef.current;
         }
 
@@ -4885,7 +4974,14 @@ function PlayPageClient() {
       outputCanvas.style.backgroundColor = 'transparent';
 
       outputCanvas.addEventListener('click', () => {
-        if (artPlayerRef.current) {
+        if (!artPlayerRef.current) return;
+        const isCoarse =
+          typeof window !== 'undefined' &&
+          window.matchMedia('(pointer: coarse)').matches;
+        if (isCoarse) {
+          // 触屏端单击切换控制栏显隐，与 ArtPlayer 原生视频交互保持一致
+          artPlayerRef.current.controls.show = !artPlayerRef.current.controls.show;
+        } else {
           artPlayerRef.current.toggle();
         }
       });
@@ -7256,6 +7352,12 @@ function PlayPageClient() {
         const savedSubtitleSize = typeof window !== 'undefined' ? localStorage.getItem('subtitleSize') || '2em' : '2em';
         currentSubtitleLabelRef.current = defaultSubtitle?.label || '关闭';
 
+        // 检测是否为触控移动设备，移动端启用分层手势与精简配置
+        const isCoarsePointer =
+          typeof window !== 'undefined' &&
+          (window.matchMedia('(pointer: coarse)').matches ||
+            Math.min(window.innerWidth, window.innerHeight) < 768);
+
         artPlayerRef.current = new Artplayer({
           container: artRef.current!,
           url: videoUrl,
@@ -7276,7 +7378,7 @@ function PlayPageClient() {
           playbackRate: !playSync.shouldDisableControls,
           aspectRatio: false,
           fullscreen: !isIOS,  // iOS 禁用原生全屏按钮，避免触发系统播放器
-          fullscreenWeb: true,  // 保留网页全屏按钮（所有平台）
+          fullscreenWeb: !isIOS,  // iOS 由自定义全屏按钮统一承载，避免大屏横屏出现双全屏图标
           ...(shouldUseNativeInitialSubtitle ? {
             subtitle: {
               url: defaultSubtitle!.url,
@@ -7297,8 +7399,10 @@ function PlayPageClient() {
           theme: '#22c55e',
           lang: 'zh-cn',
           hotkey: false,
-          // 观影室房员禁用长按加速（会临时改变倍速）
-          fastForward: !playSync.shouldDisableControls,
+          // 移动端关闭 ArtPlayer 内置粗暴横滑（按总时长 50% 跳变）和无提示 1 秒 3x 长按，
+          // 交由 createPlayerGestures 统一接管防误触横滑预览与 400ms 2x 长按胶囊。
+          gesture: !isCoarsePointer,
+          fastForward: false,
           autoOrientation: true,
           lock: true,
           ...(videoQualities.length > 0 ? {
@@ -7581,6 +7685,16 @@ function PlayPageClient() {
           plugins: [
             createPlayerGestures({
               getSeekStep: () => seekStepSecondsRef.current,
+              doubleClickDelay: isCoarsePointer ? 220 : 300,
+              verticalSwipeOnlyFullscreen: isCoarsePointer,
+              horizontalSeek: isCoarsePointer,
+              shouldDisableSeek: () => playSync.shouldDisableControls,
+              longPressSpeed: {
+                enabled: !playSync.shouldDisableControls,
+                delayMs: 400,
+                rate: 2,
+                shouldDisable: () => playSync.shouldDisableControls,
+              },
             }),
             ...(isPlaybackThumbnailDisabled()
               ? []
@@ -7593,6 +7707,8 @@ function PlayPageClient() {
                 ]),
             artplayerPluginDanmuku({
               danmuku: [],
+              // 显式设为 0，避免手机竖屏 (<512px) 被插件移到 bottom:-40px 导致被 overflow-hidden 裁切
+              width: 0,
               speed: danmakuSettingsRef.current.speed,
               opacity: danmakuSettingsRef.current.opacity,
               fontSize: danmakuSettingsRef.current.fontSize,
@@ -7668,20 +7784,24 @@ function PlayPageClient() {
               },
             },
             {
+              html: '弹幕设置',
+              icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 5h16a2 2 0 012 2v8a2 2 0 01-2 2H9l-5 4v-4H4a2 2 0 01-2-2V7a2 2 0 012-2z" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/></svg>',
+              tooltip: '开关 / 字号 / 透明度',
+              onClick() {
+                void exitAnyFullscreen().then(() => {
+                  setShowDanmakuSettingsSheet(true);
+                });
+                return '打开设置';
+              },
+            },
+            {
               html: '弹幕过滤',
               icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z" fill="#ffffff"/><path d="M8 12h8" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/></svg>',
               tooltip: '配置弹幕过滤规则',
               onClick() {
-                // 如果播放器处于全屏状态，先退出全屏
-                if (artPlayerRef.current && artPlayerRef.current.fullscreen) {
-                  artPlayerRef.current.fullscreen = false;
-                  // 延迟一下再显示弹窗，确保全屏退出动画完成
-                  setTimeout(() => {
-                    setShowDanmakuFilterSettings(true);
-                  }, 300);
-                } else {
+                void exitAnyFullscreen().then(() => {
                   setShowDanmakuFilterSettings(true);
-                }
+                });
                 return '打开设置';
               },
             },
@@ -7703,7 +7823,8 @@ function PlayPageClient() {
                 return newVal;
               },
             }] : []),
-            {
+            // 移动端若不支持 WebGPU 则隐藏 Anime4K 项，减少 180px 矮设置栏拥挤度
+            ...(!isCoarsePointer || webGPUSupported ? [{
               name: 'Anime4K超分',
               html: 'Anime4K超分',
               icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L2 7v10c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-10-5zm0 18c-4 0-7-3-7-7V9l7-3.5L19 9v4c0 4-3 7-7 7z" fill="#ffffff"/><path d="M10 12l2 2 4-4" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -7720,7 +7841,7 @@ function PlayPageClient() {
                   return '环境不支持';
                 },
               }),
-            },
+            }] : []),
             ...(webGPUSupported ? [
               {
                 name: '超分模式',
@@ -7811,77 +7932,10 @@ function PlayPageClient() {
               html: '快捷快进配置',
               icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 5v14" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/><path d="m16 17 5-5-5-5" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 12H9" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/></svg>',
               tooltip: `${formatQuickForwardDuration(quickForwardSecondsRef.current)}`,
-              onClick: async function () {
-                const player = artPlayerRef.current;
-                if (player?.fullscreen) {
-                  player.fullscreen = false;
-                  await new Promise(resolve => setTimeout(resolve, 300));
-                }
-
-                const existingDialog = document.querySelector('.quick-forward-settings-dialog');
-                existingDialog?.remove();
-
-                const container = document.createElement('div');
-                container.className = 'quick-forward-settings-dialog';
-                container.style.cssText = `
-                  position: fixed;
-                  inset: 0;
-                  z-index: 10000;
-                  display: flex;
-                  align-items: center;
-                  justify-content: center;
-                  padding: 16px;
-                  background: rgba(0, 0, 0, 0.6);
-                  backdrop-filter: blur(3px);
-                `;
-                container.innerHTML = `
-                  <div role="dialog" aria-modal="true" style="width: min(360px, 100%); background: #1f2937; color: #fff; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 20px; box-shadow: 0 16px 48px rgba(0,0,0,.45);">
-                    <div style="font-size: 17px; font-weight: 600; margin-bottom: 8px;">快捷快进设置</div>
-                    <div style="color: #9ca3af; font-size: 13px; line-height: 1.5; margin-bottom: 16px;">设置点击底部按钮或按 P 键时向前跳转的时间。</div>
-                    <label for="quick-forward-input" style="display: block; color: #d1d5db; font-size: 13px; margin-bottom: 6px;">快进时长（秒）</label>
-                    <input id="quick-forward-input" type="number" min="1" step="1" value="${quickForwardSecondsRef.current}" style="box-sizing: border-box; width: 100%; height: 40px; padding: 0 10px; border: 1px solid #4b5563; border-radius: 6px; background: #111827; color: #fff; font-size: 14px; outline: none;" />
-                    <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px;">
-                      <button type="button" data-action="cancel" style="height: 36px; padding: 0 14px; border: 0; border-radius: 6px; background: #374151; color: #fff; cursor: pointer;">取消</button>
-                      <button type="button" data-action="confirm" style="height: 36px; padding: 0 14px; border: 0; border-radius: 6px; background: #0d9488; color: #fff; cursor: pointer;">保存</button>
-                    </div>
-                  </div>
-                `;
-                document.body.appendChild(container);
-
-                const input = container.querySelector('#quick-forward-input') as HTMLInputElement;
-                const cancelButton = container.querySelector('[data-action="cancel"]');
-                const confirmButton = container.querySelector('[data-action="confirm"]');
-                const cleanup = () => container.remove();
-                const save = () => {
-                  const normalizedSeconds = normalizeStoredSeconds(Number(input.value));
-                  if (normalizedSeconds === null) {
-                    input.focus();
-                    if (artPlayerRef.current) {
-                      artPlayerRef.current.notice.show = '请输入大于 0 的有效秒数';
-                    }
-                    return;
-                  }
-
-                  setQuickForwardSeconds(normalizedSeconds);
-                  quickForwardSecondsRef.current = normalizedSeconds;
-                  localStorage.setItem(QUICK_FORWARD_STORAGE_KEY, String(normalizedSeconds));
-                  if (artPlayerRef.current) {
-                    artPlayerRef.current.notice.show = `快捷快进已设置为${formatQuickForwardDuration(normalizedSeconds)}`;
-                  }
-                  cleanup();
-                };
-
-                cancelButton?.addEventListener('click', cleanup);
-                confirmButton?.addEventListener('click', save);
-                container.addEventListener('click', (event) => {
-                  if (event.target === container) cleanup();
+              onClick: function () {
+                void exitAnyFullscreen().then(() => {
+                  setShowQuickForwardSheet(true);
                 });
-                input.addEventListener('keydown', (event) => {
-                  if (event.key === 'Enter') save();
-                  if (event.key === 'Escape') cleanup();
-                });
-                input.focus();
-                input.select();
                 return '打开设置';
               },
             },
@@ -7890,77 +7944,10 @@ function PlayPageClient() {
               html: '快进/倒退时间',
               icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="m4 12 6-6v12l-6-6Z" fill="#ffffff"/><path d="m20 12-6-6v12l6-6Z" fill="#ffffff"/></svg>',
               tooltip: `${formatQuickForwardDuration(seekStepSecondsRef.current)}`,
-              onClick: async function () {
-                const player = artPlayerRef.current;
-                if (player?.fullscreen) {
-                  player.fullscreen = false;
-                  await new Promise(resolve => setTimeout(resolve, 300));
-                }
-
-                const existingDialog = document.querySelector('.seek-step-settings-dialog');
-                existingDialog?.remove();
-
-                const container = document.createElement('div');
-                container.className = 'seek-step-settings-dialog';
-                container.style.cssText = `
-                  position: fixed;
-                  inset: 0;
-                  z-index: 10000;
-                  display: flex;
-                  align-items: center;
-                  justify-content: center;
-                  padding: 16px;
-                  background: rgba(0, 0, 0, 0.6);
-                  backdrop-filter: blur(3px);
-                `;
-                container.innerHTML = `
-                  <div role="dialog" aria-modal="true" style="width: min(360px, 100%); background: #1f2937; color: #fff; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 20px; box-shadow: 0 16px 48px rgba(0,0,0,.45);">
-                    <div style="font-size: 17px; font-weight: 600; margin-bottom: 8px;">快进/倒退时间</div>
-                    <div style="color: #9ca3af; font-size: 13px; line-height: 1.5; margin-bottom: 16px;">设置左右方向键与双击画面两侧快进 / 快退的时间。</div>
-                    <label for="seek-step-input" style="display: block; color: #d1d5db; font-size: 13px; margin-bottom: 6px;">时长（秒）</label>
-                    <input id="seek-step-input" type="number" min="1" step="1" value="${seekStepSecondsRef.current}" style="box-sizing: border-box; width: 100%; height: 40px; padding: 0 10px; border: 1px solid #4b5563; border-radius: 6px; background: #111827; color: #fff; font-size: 14px; outline: none;" />
-                    <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px;">
-                      <button type="button" data-action="cancel" style="height: 36px; padding: 0 14px; border: 0; border-radius: 6px; background: #374151; color: #fff; cursor: pointer;">取消</button>
-                      <button type="button" data-action="confirm" style="height: 36px; padding: 0 14px; border: 0; border-radius: 6px; background: #0d9488; color: #fff; cursor: pointer;">保存</button>
-                    </div>
-                  </div>
-                `;
-                document.body.appendChild(container);
-
-                const input = container.querySelector('#seek-step-input') as HTMLInputElement;
-                const cancelButton = container.querySelector('[data-action="cancel"]');
-                const confirmButton = container.querySelector('[data-action="confirm"]');
-                const cleanup = () => container.remove();
-                const save = () => {
-                  const normalizedSeconds = normalizeStoredSeconds(Number(input.value));
-                  if (normalizedSeconds === null) {
-                    input.focus();
-                    if (artPlayerRef.current) {
-                      artPlayerRef.current.notice.show = '请输入大于 0 的有效秒数';
-                    }
-                    return;
-                  }
-
-                  setSeekStepSeconds(normalizedSeconds);
-                  seekStepSecondsRef.current = normalizedSeconds;
-                  localStorage.setItem(SEEK_STEP_STORAGE_KEY, String(normalizedSeconds));
-                  if (artPlayerRef.current) {
-                    artPlayerRef.current.notice.show = `快进/倒退时间已设为${formatQuickForwardDuration(normalizedSeconds)}`;
-                  }
-                  cleanup();
-                };
-
-                cancelButton?.addEventListener('click', cleanup);
-                confirmButton?.addEventListener('click', save);
-                container.addEventListener('click', (event) => {
-                  if (event.target === container) cleanup();
+              onClick: function () {
+                void exitAnyFullscreen().then(() => {
+                  setShowSeekStepSheet(true);
                 });
-                input.addEventListener('keydown', (event) => {
-                  if (event.key === 'Enter') save();
-                  if (event.key === 'Escape') cleanup();
-                });
-                input.focus();
-                input.select();
                 return '打开设置';
               },
             },
@@ -7972,160 +7959,10 @@ function PlayPageClient() {
                 skipConfigRef.current.intro_time === 0 && skipConfigRef.current.outro_time === 0
                   ? '设置跳过配置'
                   : `片头: ${formatTime(skipConfigRef.current.intro_time)} | 片尾: ${formatTime(Math.abs(skipConfigRef.current.outro_time))}`,
-              onClick: async function () {
-                const player = artPlayerRef.current;
-                if (player) {
-                  // 如果处于全屏状态，先退出全屏
-                  if (player.fullscreen) {
-                    player.fullscreen = false;
-                    // 等待全屏退出动画完成
-                    await new Promise(resolve => setTimeout(resolve, 300));
-                  }
-
-                  // 使用 ArtPlayer 的 prompt 功能创建输入弹窗
-                  const currentIntro = skipConfigRef.current.intro_time || 0;
-                  const currentOutro = Math.abs(skipConfigRef.current.outro_time) || 0;
-
-                  // 创建一个自定义的提示框
-                  const container = document.createElement('div');
-                  container.style.cssText = `
-                  position: fixed;
-                  top: 50%;
-                  left: 50%;
-                  transform: translate(-50%, -50%);
-                  background: rgba(0, 0, 0, 0.9);
-                  padding: 20px;
-                  border-radius: 8px;
-                  z-index: 9999;
-                  min-width: 300px;
-                  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-                `;
-
-                  container.innerHTML = `
-                  <div style="color: white; margin-bottom: 15px; font-size: 16px; font-weight: bold; border-bottom: 1px solid #444; padding-bottom: 10px;">
-                    跳过配置
-                  </div>
-                  <div style="color: #aaa; font-size: 13px; margin-bottom: 15px; line-height: 1.5;">
-                    设置片头片尾跳过时间，到达时间自动跳过
-                  </div>
-                  <div style="margin-bottom: 10px;">
-                    <label style="color: white; display: block; margin-bottom: 5px; font-size: 14px; font-weight: 500;">
-                      片头时间 (秒)
-                      <span style="color: #888; font-size: 12px; font-weight: normal; margin-left: 8px;">从视频开始跳过的时长</span>
-                    </label>
-                    <div style="display: flex; gap: 8px;">
-                      <input id="intro-input" type="number" min="0" step="1" value="${currentIntro}" placeholder="如: 90"
-                             style="flex: 1; padding: 8px; border-radius: 4px; border: 1px solid #444; background: #222; color: white; font-size: 14px;" />
-                      <button id="set-intro-btn" style="padding: 8px 12px; border-radius: 4px; border: none; background: #007bff; color: white; cursor: pointer; font-size: 14px; white-space: nowrap;">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="vertical-align: middle; margin-right: 4px;">
-                          <circle cx="12" cy="12" r="10" stroke="white" stroke-width="2"/>
-                          <path d="M12 6v6l4 4" stroke="white" stroke-width="2" stroke-linecap="round"/>
-                        </svg>
-                        当前时间
-                      </button>
-                    </div>
-                  </div>
-                  <div style="margin-bottom: 15px;">
-                    <label style="color: white; display: block; margin-bottom: 5px; font-size: 14px; font-weight: 500;">
-                      片尾时间 (秒)
-                      <span style="color: #888; font-size: 12px; font-weight: normal; margin-left: 8px;">从视频结尾向前跳过的时长</span>
-                    </label>
-                    <div style="display: flex; gap: 8px;">
-                      <input id="outro-input" type="number" min="0" step="1" value="${currentOutro}" placeholder="如: 120"
-                             style="flex: 1; padding: 8px; border-radius: 4px; border: 1px solid #444; background: #222; color: white; font-size: 14px;" />
-                      <button id="set-outro-btn" style="padding: 8px 12px; border-radius: 4px; border: none; background: #007bff; color: white; cursor: pointer; font-size: 14px; white-space: nowrap;">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="vertical-align: middle; margin-right: 4px;">
-                          <circle cx="12" cy="12" r="10" stroke="white" stroke-width="2"/>
-                          <path d="M12 6v6l4 4" stroke="white" stroke-width="2" stroke-linecap="round"/>
-                        </svg>
-                        当前时间
-                      </button>
-                    </div>
-                  </div>
-                  <div style="background: rgba(0, 123, 255, 0.1); border-left: 3px solid #007bff; padding: 10px; margin-bottom: 15px; border-radius: 4px;">
-                    <div style="color: #88c0ff; font-size: 12px; line-height: 1.6;">
-                      <div style="margin-bottom: 4px;">💡 <strong>提示：</strong></div>
-                      <div>• 点击"当前时间"可快速设置为播放位置</div>
-                      <div>• 片头90秒表示跳过前1分30秒</div>
-                      <div>• 片尾120秒表示跳过最后2分钟</div>
-                    </div>
-                  </div>
-                  <div style="display: flex; gap: 10px; justify-content: flex-end; border-top: 1px solid #444; padding-top: 15px;">
-                    <button id="cancel-btn" style="padding: 8px 16px; border-radius: 4px; border: none; background: #444; color: white; cursor: pointer; font-size: 14px; transition: background 0.2s;" onmouseover="this.style.background='#555'" onmouseout="this.style.background='#444'">取消</button>
-                    <button id="clear-btn" style="padding: 8px 16px; border-radius: 4px; border: none; background: #d9534f; color: white; cursor: pointer; font-size: 14px; transition: background 0.2s;" onmouseover="this.style.background='#c9302c'" onmouseout="this.style.background='#d9534f'">清除</button>
-                    <button id="confirm-btn" style="padding: 8px 16px; border-radius: 4px; border: none; background: #5cb85c; color: white; cursor: pointer; font-size: 14px; transition: background 0.2s;" onmouseover="this.style.background='#4cae4c'" onmouseout="this.style.background='#5cb85c'">确定</button>
-                  </div>
-                `;
-
-                  document.body.appendChild(container);
-
-                  const introInput = container.querySelector('#intro-input') as HTMLInputElement;
-                  const outroInput = container.querySelector('#outro-input') as HTMLInputElement;
-                  const setIntroBtn = container.querySelector('#set-intro-btn');
-                  const setOutroBtn = container.querySelector('#set-outro-btn');
-                  const cancelBtn = container.querySelector('#cancel-btn');
-                  const clearBtn = container.querySelector('#clear-btn');
-                  const confirmBtn = container.querySelector('#confirm-btn');
-
-                  const cleanup = () => {
-                    document.body.removeChild(container);
-                  };
-
-                  // 设置片头为当前时间
-                  setIntroBtn?.addEventListener('click', () => {
-                    const currentTime = player.currentTime || 0;
-                    if (currentTime > 0) {
-                      introInput.value = Math.floor(currentTime).toString();
-                    }
-                  });
-
-                  // 设置片尾为当前时间到结束的时长
-                  setOutroBtn?.addEventListener('click', () => {
-                    if (player.duration && player.currentTime) {
-                      const outroTime = player.duration - player.currentTime;
-                      if (outroTime > 0) {
-                        outroInput.value = Math.floor(outroTime).toString();
-                      }
-                    }
-                  });
-
-                  cancelBtn?.addEventListener('click', cleanup);
-
-                  clearBtn?.addEventListener('click', () => {
-                    handleSkipConfigChange({
-                      enable: false,
-                      intro_time: 0,
-                      outro_time: 0,
-                    });
-                    cleanup();
-                  });
-
-                  confirmBtn?.addEventListener('click', () => {
-                    const introTime = parseFloat(introInput.value) || 0;
-                    const outroTime = parseFloat(outroInput.value) || 0;
-
-                    const newConfig = {
-                      ...skipConfigRef.current,
-                      intro_time: introTime,
-                      outro_time: outroTime > 0 ? -outroTime : 0,
-                    };
-
-                    handleSkipConfigChange(newConfig);
-                    cleanup();
-                  });
-
-                  // 支持 Enter 键确认
-                  const handleEnter = (e: KeyboardEvent) => {
-                    if (e.key === 'Enter') {
-                      confirmBtn?.dispatchEvent(new Event('click'));
-                    } else if (e.key === 'Escape') {
-                      cancelBtn?.dispatchEvent(new Event('click'));
-                    }
-                  };
-
-                  introInput.addEventListener('keydown', handleEnter);
-                  outroInput.addEventListener('keydown', handleEnter);
-                }
+              onClick: function () {
+                void exitAnyFullscreen().then(() => {
+                  setShowSkipConfigSheet(true);
+                });
                 return '';
               },
             },
@@ -8172,8 +8009,34 @@ function PlayPageClient() {
                 handleNextEpisode();
               },
             },
-            // iOS 设备上添加自定义全屏按钮（横屏和竖屏都显示）
+            // iOS 设备上添加自定义全屏按钮（横屏和竖屏都显示；PWA/网页全屏下同步切换图标并支持旋转）
             ...(isIOS ? [{
+              position: 'right',
+              index: 95,
+              html: '<i class="art-icon ios-rotate-control" style="display:none;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></i>',
+              tooltip: '旋转画面',
+              style: { color: '#fff' },
+              mounted: function ($el: HTMLElement) {
+                const icon = $el.querySelector('.ios-rotate-control') as HTMLElement | null;
+                const syncVisibility = () => {
+                  if (!icon) return;
+                  const active = isImmersiveFullscreen() || Boolean(artPlayerRef.current?.fullscreenWeb);
+                  icon.style.display = active ? 'inline-flex' : 'none';
+                };
+                syncVisibility();
+                window.addEventListener('resize', syncVisibility);
+                artPlayerRef.current?.on('fullscreenWeb', syncVisibility);
+                artPlayerRef.current?.on('destroy', () => {
+                  window.removeEventListener('resize', syncVisibility);
+                });
+              },
+              click: function () {
+                const player = artPlayerRef.current;
+                if (!player) return;
+                const { clientWidth, clientHeight } = document.documentElement;
+                syncWebOrientation(player, clientWidth, clientHeight, !player.isRotate);
+              },
+            }, {
               position: 'right',
               index: 100,  // 大数字确保在设置按钮右边
               html: '<i class="art-icon ios-portrait-fullscreen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" fill="currentColor"/></svg></i>',
@@ -8182,23 +8045,40 @@ function PlayPageClient() {
                 color: '#fff',
               },
               mounted: function ($el: HTMLElement) {
-                // 添加 CSS 样式：横屏和竖屏都显示
-                const style = document.createElement('style');
-                style.textContent = `
-                /* iOS 自定义全屏按钮在所有方向都显示 */
+                const enterSvg = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" fill="currentColor"/></svg>';
+                const exitSvg = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z" fill="currentColor"/></svg>';
+                const iconEl = $el.querySelector('.ios-portrait-fullscreen') as HTMLElement | null;
+                const syncIcon = () => {
+                  if (!iconEl) return;
+                  const inFs =
+                    isImmersiveFullscreen() ||
+                    Boolean(artPlayerRef.current?.fullscreenWeb) ||
+                    Boolean(document.fullscreenElement || (document as any).webkitFullscreenElement);
+                  iconEl.innerHTML = inFs ? exitSvg : enterSvg;
+                };
+                syncIcon();
+                window.addEventListener('resize', syncIcon);
+                document.addEventListener('fullscreenchange', syncIcon);
+                artPlayerRef.current?.on('fullscreenWeb', syncIcon);
+                artPlayerRef.current?.on('destroy', () => {
+                  window.removeEventListener('resize', syncIcon);
+                  document.removeEventListener('fullscreenchange', syncIcon);
+                });
+
+                // 按固定 id 去重注入样式，避免每次切集重复向 head 追加 <style> 造成内存泄漏
+                if (!document.getElementById('ios-fullscreen-dialog-style')) {
+                  const style = document.createElement('style');
+                  style.id = 'ios-fullscreen-dialog-style';
+                  style.textContent = `
                 .ios-portrait-fullscreen {
                   display: inline-flex !important;
                 }
-                /* iOS 全屏选择对话框样式（遵循项目统一风格） */
                 .ios-fullscreen-dialog {
                   position: fixed;
-                  top: 0;
-                  left: 0;
-                  right: 0;
-                  bottom: 0;
+                  inset: 0;
                   background: rgba(0, 0, 0, 0.6);
                   backdrop-filter: blur(4px);
-                  z-index: 1000;
+                  z-index: 10000;
                   display: flex;
                   align-items: center;
                   justify-content: center;
@@ -8209,48 +8089,65 @@ function PlayPageClient() {
                   border-radius: 16px;
                   max-width: 480px;
                   width: 100%;
+                  max-height: 90dvh;
+                  overflow-y: auto;
+                  -webkit-overflow-scrolling: touch;
                   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
-                  overflow: hidden;
                 }
                 .dark .ios-fullscreen-dialog-content {
                   background: rgb(31, 41, 55);
                 }
-
-                /* 标题栏 */
                 .ios-fullscreen-dialog-header {
                   background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
-                  padding: 20px 24px;
+                  padding: 16px 20px;
+                  position: relative;
+                }
+                .ios-fullscreen-dialog-close {
+                  position: absolute;
+                  top: 12px;
+                  right: 12px;
+                  width: 34px;
+                  height: 34px;
+                  border-radius: 999px;
+                  border: 0;
+                  background: rgba(0,0,0,0.22);
+                  color: white;
+                  font-size: 18px;
+                  line-height: 1;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  cursor: pointer;
                 }
                 .ios-fullscreen-dialog-title {
-                  font-size: 20px;
+                  font-size: 18px;
                   font-weight: 700;
                   color: white;
                   display: flex;
                   align-items: center;
-                  gap: 10px;
+                  gap: 8px;
                   margin-bottom: 6px;
+                  padding-right: 36px;
                 }
                 .ios-fullscreen-dialog-title svg {
                   stroke: white;
                 }
                 .ios-fullscreen-dialog-subtitle {
-                  font-size: 14px;
+                  font-size: 13px;
                   color: rgba(255, 255, 255, 0.9);
                   margin: 0;
                 }
-
-                /* 选项列表 */
                 .ios-fullscreen-dialog-options {
-                  padding: 16px;
+                  padding: 14px;
                   display: flex;
                   flex-direction: column;
-                  gap: 12px;
+                  gap: 10px;
                 }
                 .ios-fullscreen-option {
                   display: flex;
                   align-items: center;
-                  gap: 16px;
-                  padding: 16px;
+                  gap: 14px;
+                  padding: 14px;
                   background: rgb(249, 250, 251);
                   border: 2px solid transparent;
                   border-radius: 12px;
@@ -8261,28 +8158,13 @@ function PlayPageClient() {
                 .dark .ios-fullscreen-option {
                   background: rgba(55, 65, 81, 0.5);
                 }
-                .ios-fullscreen-option:hover {
-                  background: rgb(243, 244, 246);
-                  border-color: #22c55e;
-                  box-shadow: 0 4px 12px rgba(34, 197, 94, 0.15);
-                }
-                .dark .ios-fullscreen-option:hover {
-                  background: rgb(55, 65, 81);
-                }
-                .ios-fullscreen-option:active {
-                  transform: scale(0.98);
-                }
-
-                /* 推荐选项 */
                 .ios-fullscreen-option-recommended {
                   border-color: #22c55e;
                 }
-
-                /* 选项图标 */
                 .ios-fullscreen-option-icon {
                   flex-shrink: 0;
-                  width: 48px;
-                  height: 48px;
+                  width: 44px;
+                  height: 44px;
                   display: flex;
                   align-items: center;
                   justify-content: center;
@@ -8297,13 +8179,11 @@ function PlayPageClient() {
                   background: #22c55e;
                   color: white;
                 }
-
-                /* 选项内容 */
                 .ios-fullscreen-option-content {
                   flex: 1;
                 }
                 .ios-fullscreen-option-title {
-                  font-size: 16px;
+                  font-size: 15px;
                   font-weight: 600;
                   color: rgb(17, 24, 39);
                   margin-bottom: 4px;
@@ -8319,36 +8199,24 @@ function PlayPageClient() {
                   padding: 2px 8px;
                   background: #22c55e;
                   color: white;
-                  font-size: 12px;
+                  font-size: 11px;
                   font-weight: 500;
                   border-radius: 4px;
                 }
                 .ios-fullscreen-option-desc {
-                  font-size: 13px;
+                  font-size: 12px;
                   color: rgb(107, 114, 128);
                   line-height: 1.4;
                 }
                 .dark .ios-fullscreen-option-desc {
                   color: rgb(156, 163, 175);
                 }
-
-                /* 箭头图标 */
                 .ios-fullscreen-option-arrow {
                   flex-shrink: 0;
                   color: rgb(209, 213, 219);
-                  transition: transform 0.2s;
                 }
-                .dark .ios-fullscreen-option-arrow {
-                  color: rgb(75, 85, 99);
-                }
-                .ios-fullscreen-option:hover .ios-fullscreen-option-arrow {
-                  transform: translateX(4px);
-                  color: #22c55e;
-                }
-
-                /* 底部提示 */
                 .ios-fullscreen-dialog-footer {
-                  padding: 16px 24px;
+                  padding: 12px 18px;
                   background: rgb(249, 250, 251);
                   border-top: 1px solid rgb(229, 231, 235);
                   display: flex;
@@ -8369,7 +8237,8 @@ function PlayPageClient() {
                   stroke: currentColor;
                 }
               `;
-                document.head.appendChild(style);
+                  document.head.appendChild(style);
+                }
               },
               click: function () {
                 if (!artPlayerRef.current) return;
@@ -8407,9 +8276,6 @@ function PlayPageClient() {
                   return;
                 }
 
-                // PWA 下自绘全屏：iPhone 上 requestFullscreen 对普通元素无效；
-                // 原来这里调 $container.webkitEnterFullscreen() 是死代码（div 没这方法），
-                // 恒为假 → 永远退化成 fullscreenWeb → 竖屏不转、画面缩在中间。
                 if (isPWA) {
                   if (isImmersiveFullscreen()) {
                     exitImmersiveFullscreen();
@@ -8419,30 +8285,30 @@ function PlayPageClient() {
                   return;
                 }
 
-                // 非 PWA 模式：创建对话框（使用项目统一风格）
+                document.querySelector('.ios-fullscreen-dialog')?.remove();
+
+                // 非 PWA 模式：创建对话框（含关闭按钮与矮屏滚动支持）
                 const dialog = document.createElement('div');
                 dialog.className = 'ios-fullscreen-dialog';
                 dialog.innerHTML = `
                 <div class="ios-fullscreen-dialog-content">
-                  <!-- 标题栏 -->
                   <div class="ios-fullscreen-dialog-header">
+                    <button type="button" class="ios-fullscreen-dialog-close" aria-label="关闭">×</button>
                     <h3 class="ios-fullscreen-dialog-title">
-                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" stroke="currentColor" stroke-width="2" fill="none"/>
                       </svg>
                       选择全屏模式
                     </h3>
                     <p class="ios-fullscreen-dialog-subtitle">
-                      由于 iOS 系统限制，原生全屏会使用系统播放器，将无法显示弹幕及使用部分播放器功能。网页全屏可能无法完全占满屏幕，但可保留所有功能。
+                      原生全屏会切到系统播放器，无法显示弹幕；网页全屏可保留全部弹幕与播控功能。
                     </p>
                   </div>
 
-                  <!-- 选项列表 -->
                   <div class="ios-fullscreen-dialog-options">
-                    <!-- 网页全屏选项 -->
                     <button class="ios-fullscreen-option ios-fullscreen-option-recommended" data-action="web">
                       <div class="ios-fullscreen-option-icon">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                           <rect x="3" y="3" width="18" height="18" rx="2" stroke="currentColor" stroke-width="2"/>
                           <path d="M7 10h2v7H7zm4-3h2v10h-2zm4 6h2v4h-2z" fill="currentColor"/>
                         </svg>
@@ -8453,7 +8319,7 @@ function PlayPageClient() {
                           <span class="ios-fullscreen-option-badge">推荐</span>
                         </div>
                         <div class="ios-fullscreen-option-desc">
-                          保留弹幕、控制栏等所有功能
+                          保留弹幕、手势与控制栏等全部功能
                         </div>
                       </div>
                       <svg class="ios-fullscreen-option-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none">
@@ -8461,10 +8327,9 @@ function PlayPageClient() {
                       </svg>
                     </button>
 
-                    <!-- 原生全屏选项 -->
                     <button class="ios-fullscreen-option" data-action="native">
                       <div class="ios-fullscreen-option-icon">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                           <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" stroke="currentColor" stroke-width="2"/>
                         </svg>
                       </div>
@@ -8473,7 +8338,7 @@ function PlayPageClient() {
                           原生全屏
                         </div>
                         <div class="ios-fullscreen-option-desc">
-                          使用系统播放器，部分功能不可用
+                          使用系统播放器，弹幕及部分功能不可用
                         </div>
                       </div>
                       <svg class="ios-fullscreen-option-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none">
@@ -8482,40 +8347,36 @@ function PlayPageClient() {
                     </button>
                   </div>
 
-                  <!-- 底部提示 -->
                   <div class="ios-fullscreen-dialog-footer">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
                       <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2"/>
                       <path d="M12 16v-4m0-4h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                     </svg>
-                    <span>将网站添加到主屏幕（PWA）后，网页全屏可以完全全屏</span>
+                    <span>将网站添加到主屏幕（PWA）后，可获得完整沉浸式全屏与一键旋屏体验</span>
                   </div>
                 </div>
               `;
 
-                // 添加到页面
                 document.body.appendChild(dialog);
+                const closeDialog = () => dialog.remove();
+                dialog.querySelector('.ios-fullscreen-dialog-close')?.addEventListener('click', closeDialog);
 
-                // 点击背景关闭
                 dialog.addEventListener('click', (e) => {
                   if (e.target === dialog) {
-                    document.body.removeChild(dialog);
+                    closeDialog();
                   }
                 });
 
-                // 按钮点击事件
                 const buttons = dialog.querySelectorAll('.ios-fullscreen-option');
                 buttons.forEach(button => {
                   button.addEventListener('click', () => {
                     const action = button.getAttribute('data-action');
 
                     if (action === 'web') {
-                      // 网页全屏
                       if (artPlayerRef.current) {
                         artPlayerRef.current.fullscreenWeb = true;
                       }
                     } else if (action === 'native') {
-                      // 原生全屏（尝试使用浏览器的全屏 API）
                       if (artPlayerRef.current && artPlayerRef.current.template.$video) {
                         const videoElement = artPlayerRef.current.template.$video;
                         if (videoElement.requestFullscreen) {
@@ -8526,8 +8387,7 @@ function PlayPageClient() {
                       }
                     }
 
-                    // 关闭对话框
-                    document.body.removeChild(dialog);
+                    closeDialog();
                   });
                 });
               },
@@ -8693,9 +8553,9 @@ function PlayPageClient() {
             });
           }
 
-          // 控制截图按钮在小屏幕竖屏时隐藏
+          // 控制截图按钮在小屏幕竖屏时隐藏，并在播放器销毁时解绑监听防内存泄漏
           const updateScreenshotVisibility = () => {
-            const screenshotBtn = document.querySelector('.art-control-screenshot') as HTMLElement;
+            const screenshotBtn = playerRoot.querySelector('.art-control-screenshot') as HTMLElement | null;
             if (screenshotBtn) {
               const isPortrait = window.innerHeight > window.innerWidth;
               const isSmallScreen = window.innerWidth < 768;
@@ -8704,51 +8564,42 @@ function PlayPageClient() {
           };
           updateScreenshotVisibility();
           window.addEventListener('resize', updateScreenshotVisibility);
-          artPlayerRef.current.on('fullscreen', updateScreenshotVisibility);
-          artPlayerRef.current.on('fullscreenWeb', updateScreenshotVisibility);
+          playerInstance.on('fullscreen', updateScreenshotVisibility);
+          playerInstance.on('fullscreenWeb', updateScreenshotVisibility);
 
-          // iOS 设备：动态调整弹幕设置面板位置，避免被遮挡
-          if (isIOS && artPlayerRef.current) {
-            // 使用 MutationObserver 监听弹幕设置面板的显示
-            let isAdjusting = false; // 防止重复调整的标记
-            const observer = new MutationObserver(() => {
-              if (isAdjusting) return; // 如果正在调整，跳过
-
-              const panel = document.querySelector('.apd-config-panel') as HTMLElement;
-              if (panel && panel.style.display !== 'none') {
-                // 获取当前的 left 值
-                const currentLeft = parseInt(panel.style.left || '0', 10);
-
-                // 如果 left 值异常小（iOS 上只有 -5px），调整为正常值（-246px，比标准位置再往左 100px）
-                if (currentLeft > -50) {
-                  isAdjusting = true; // 设置标记，防止重复触发
-                  const adjustedLeft = -246;
-                  panel.style.left = `${adjustedLeft}px`;
-                  console.log('[iOS] 已调整弹幕设置面板位置: 从', currentLeft, '调整为', adjustedLeft);
-
-                  // 延迟重置标记
-                  setTimeout(() => {
-                    isAdjusting = false;
-                  }, 100);
-                }
-              }
-            });
-
-            // 监听整个播放器容器的 DOM 变化
-            if (artRef.current) {
-              observer.observe(artRef.current, {
-                childList: true,
-                subtree: true,
-                attributes: true,
-                attributeFilter: ['style', 'class']
-              });
+          // 移动端动态校正弹幕设置面板（.apd-config-panel）边界，并在触屏端改由点击触发受控抽屉
+          const adjustDanmakuConfigPanel = () => {
+            const panel = playerRoot.querySelector('.apd-config-panel') as HTMLElement | null;
+            if (!panel) return;
+            const playerRect = playerRoot.getBoundingClientRect();
+            const panelRect = panel.getBoundingClientRect();
+            if (!playerRect.width || !panelRect.width) return;
+            const overflowRight = panelRect.right - (playerRect.right - 8);
+            const overflowLeft = (playerRect.left + 8) - panelRect.left;
+            const curLeft = parseFloat(panel.style.left || '0') || 0;
+            if (overflowRight > 1) {
+              panel.style.left = `${curLeft - overflowRight}px`;
+            } else if (overflowLeft > 1) {
+              panel.style.left = `${curLeft + overflowLeft}px`;
             }
-
-            // 清理函数
-            artPlayerRef.current.on('destroy', () => {
-              observer.disconnect();
+          };
+          const danmakuConfigBtn = playerRoot.querySelector('.apd-config') as HTMLElement | null;
+          const handleMobileDanmakuConfigClick = (e: Event) => {
+            if (!isCoarsePointer) return;
+            e.preventDefault();
+            e.stopPropagation();
+            void exitAnyFullscreen().then(() => {
+              setShowDanmakuSettingsSheet(true);
             });
-          }
+          };
+          danmakuConfigBtn?.addEventListener('click', handleMobileDanmakuConfigClick, true);
+          danmakuConfigBtn?.addEventListener('mouseenter', adjustDanmakuConfigPanel);
+
+          playerInstance.on('destroy', () => {
+            window.removeEventListener('resize', updateScreenshotVisibility);
+            danmakuConfigBtn?.removeEventListener('click', handleMobileDanmakuConfigClick, true);
+            danmakuConfigBtn?.removeEventListener('mouseenter', adjustDanmakuConfigPanel);
+          });
 
           // 不退出全屏或重建播放器，原地同步视频、弹幕层与触摸坐标。
           watchWebOrientation(playerInstance);
@@ -8794,17 +8645,19 @@ function PlayPageClient() {
             });
 
             if (artPlayerRef.current) {
-              // 监听弹幕显示/隐藏事件，保存开关状态到 localStorage
+              // 监听弹幕显示/隐藏事件，保存开关状态到 localStorage 并同步给移动端抽屉
               artPlayerRef.current.on('artplayerPluginDanmuku:show', () => {
                 if (artPlayerRef.current !== playerInstance) return;
                 clearDanmakuHidden();
                 danmakuDisplayStateRef.current = true;
+                setDanmakuVisibleState(true);
                 saveDanmakuDisplayState(true);
               });
 
               artPlayerRef.current.on('artplayerPluginDanmuku:hide', () => {
                 if (artPlayerRef.current !== playerInstance) return;
                 danmakuDisplayStateRef.current = false;
+                setDanmakuVisibleState(false);
                 saveDanmakuDisplayState(false);
               });
             }
@@ -8865,6 +8718,15 @@ function PlayPageClient() {
             return;
           }
 
+          // 长按临时倍速期间不要污染持久化倍速与记忆倍速
+          if (
+            playerRoot.dataset.mtvTempRate === '1' ||
+            playerRoot.classList.contains('art-fast-forward')
+          ) {
+            syncPlaybackPitch();
+            return;
+          }
+
           const shouldIgnoreSafariReset =
             isWebkit &&
             Date.now() < playbackRateRestoreWindowUntilRef.current &&
@@ -8909,7 +8771,7 @@ function PlayPageClient() {
           setIsWebFullscreen(isFullscreen);
         });
 
-        // 添加自定义热力图到播放器控制层
+        // 添加自定义热力图到播放器控制层（支持 90° 旋转全屏并统一在 destroy 时清理）
         if (!danmakuHeatmapDisabledRef.current) {
           artPlayerRef.current.controls.add({
             name: 'custom-heatmap',
@@ -8919,7 +8781,8 @@ function PlayPageClient() {
               position: 'absolute',
               bottom: '5px',
               left: '0',
-              height: '60px',
+              width: '100%',
+              height: isCoarsePointer ? '32px' : '60px',
               pointerEvents: 'none',
               zIndex: '30',
               display: danmakuHeatmapEnabledRef.current ? 'block' : 'none',
@@ -8930,73 +8793,69 @@ function PlayPageClient() {
                 return;
               }
 
-              // 根据实际显示尺寸和设备像素比设置 canvas 分辨率
+              // 使用 offsetWidth/offsetHeight（不受 rotate(90deg) 视觉外接框失真影响）
               const updateCanvasSize = () => {
-                const rect = canvas.getBoundingClientRect();
+                const cssW = canvas.offsetWidth || $el.offsetWidth;
+                const cssH = canvas.offsetHeight || $el.offsetHeight;
+                if (!cssW || !cssH) return false;
                 const dpr = window.devicePixelRatio || 1;
-                const newWidth = Math.round(rect.width * dpr);
-                const newHeight = Math.round(rect.height * dpr);
+                const newWidth = Math.round(cssW * dpr);
+                const newHeight = Math.round(cssH * dpr);
 
-                // 只在尺寸真正改变时才更新，避免闪烁
                 if (canvas.width !== newWidth || canvas.height !== newHeight) {
                   canvas.width = newWidth;
                   canvas.height = newHeight;
-                  return true; // 返回 true 表示尺寸已更新
+                  return true;
                 }
-                return false; // 返回 false 表示尺寸未变化
+                return false;
               };
 
-              // 动态获取进度条的实际位置并调整热力图
+              // 按局部布局坐标贴合进度条，避免旋转 90° 后 getBoundingClientRect().width 塌缩成 8px
               const adjustHeatmapPosition = () => {
-                const progressBar = document.querySelector('.art-control-progress') as HTMLElement;
+                const progressBar = playerRoot.querySelector('.art-control-progress') as HTMLElement | null;
+                if (!progressBar || !$el.parentElement) return;
 
-                if (!progressBar) {
-                  return;
-                }
-
-                if (!$el.parentElement) {
-                  return;
-                }
-
-                if (progressBar && $el.parentElement) {
+                const rotated = Boolean(playerInstance.isRotate);
+                if (rotated) {
+                  $el.style.left = '0px';
+                  $el.style.right = '0px';
+                  $el.style.width = `${progressBar.offsetWidth || $el.parentElement.offsetWidth}px`;
+                  $el.style.bottom = '5px';
+                } else {
                   const rect = progressBar.getBoundingClientRect();
                   const parentRect = $el.parentElement.getBoundingClientRect();
-
-                  // 调整热力图位置以完全匹配进度条
                   $el.style.left = `${rect.left - parentRect.left}px`;
                   $el.style.bottom = `${parentRect.bottom - rect.bottom + 5}px`;
-                  $el.style.width = `${rect.width}px`;
-
-                  // 更新 canvas 分辨率
-                  updateCanvasSize();
+                  $el.style.width = `${progressBar.offsetWidth || rect.width}px`;
                 }
+
+                updateCanvasSize();
               };
 
               // 初始调整
-              setTimeout(adjustHeatmapPosition, 500);
+              const initTimer = window.setTimeout(adjustHeatmapPosition, 500);
 
               // 监听进度条尺寸变化
-              const progressBar = document.querySelector('.art-control-progress') as HTMLElement;
+              const progressBar = playerRoot.querySelector('.art-control-progress') as HTMLElement | null;
               let progressResizeObserver: ResizeObserver | null = null;
               if (progressBar && typeof ResizeObserver !== 'undefined') {
                 progressResizeObserver = new ResizeObserver(() => {
                   adjustHeatmapPosition();
-                  // 进度条长度变化时也需要重新计算和绘制热力图
                   setTimeout(updateHeatmapData, 100);
                 });
                 progressResizeObserver.observe(progressBar);
               }
 
-              // 监听全屏状态变化
-              if (artPlayerRef.current) {
-                artPlayerRef.current.on('fullscreen', () => {
-                  setTimeout(adjustHeatmapPosition, 300);
-                });
-
-                artPlayerRef.current.on('fullscreenWeb', () => {
-                  setTimeout(adjustHeatmapPosition, 300);
-                });
-              }
+              // 监听全屏及旋转尺寸变化
+              playerInstance.on('fullscreen', () => {
+                setTimeout(adjustHeatmapPosition, 300);
+              });
+              playerInstance.on('fullscreenWeb', () => {
+                setTimeout(adjustHeatmapPosition, 300);
+              });
+              playerInstance.on('resize', () => {
+                adjustHeatmapPosition();
+              });
 
               // 监听窗口大小变化
               const resizeHandler = () => {
@@ -9318,11 +9177,16 @@ function PlayPageClient() {
                 }
               };
 
-              // 开始轮询
-              setTimeout(pollForDanmakuPlugin, 500);
+              // 开始轮询并在播放器 destroy 时统一回收全部定时器/监听/Observer
+              let destroyedHeatmap = false;
+              const pollTimer = window.setTimeout(() => {
+                if (!destroyedHeatmap) pollForDanmakuPlugin();
+              }, 500);
 
-              // 清理
-              return () => {
+              playerInstance.on('destroy', () => {
+                destroyedHeatmap = true;
+                window.clearTimeout(initTimer);
+                window.clearTimeout(pollTimer);
                 clearInterval(visibilityInterval);
                 window.removeEventListener('resize', resizeHandler);
                 if (progressResizeObserver) {
@@ -9331,93 +9195,10 @@ function PlayPageClient() {
                 if (tooltipEl && tooltipEl.parentNode) {
                   tooltipEl.parentNode.removeChild(tooltipEl);
                 }
-              };
+              });
             },
           });
         }
-
-        // 添加全屏快进快退按钮
-        artPlayerRef.current.layers.add({
-          name: 'seek-buttons',
-          html: `
-          <div class="seek-buttons-container" style="display: none;">
-            <button class="seek-button seek-backward" style="position: fixed; left: 20px; top: 40%; transform: translateY(-50%); width: 48px; height: 48px; background: rgba(0,0,0,0.7); border: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 9999; transition: opacity 0.2s;">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z" fill="white"/>
-              </svg>
-            </button>
-            <button class="seek-button seek-forward" style="position: fixed; right: 20px; top: 40%; transform: translateY(-50%); width: 48px; height: 48px; background: rgba(0,0,0,0.7); border: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 9999; transition: opacity 0.2s;">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z" fill="white"/>
-              </svg>
-            </button>
-          </div>
-        `,
-          mounted: ($el: HTMLElement) => {
-            const container = $el.querySelector('.seek-buttons-container') as HTMLElement;
-            const backwardBtn = $el.querySelector('.seek-backward') as HTMLElement;
-            const forwardBtn = $el.querySelector('.seek-forward') as HTMLElement;
-
-            // 按「快进/倒退时间」配置快退
-            backwardBtn.onclick = () => {
-              if (artPlayerRef.current) {
-                artPlayerRef.current.currentTime = calculateSeekTime(
-                  artPlayerRef.current.currentTime,
-                  artPlayerRef.current.duration,
-                  -1,
-                  seekStepSecondsRef.current
-                );
-                artPlayerRef.current.notice.show = `快退 ${formatQuickForwardDuration(
-                  seekStepSecondsRef.current
-                )}`;
-              }
-            };
-
-            // 按「快进/倒退时间」配置快进
-            forwardBtn.onclick = () => {
-              if (artPlayerRef.current) {
-                artPlayerRef.current.currentTime = calculateSeekTime(
-                  artPlayerRef.current.currentTime,
-                  artPlayerRef.current.duration,
-                  1,
-                  seekStepSecondsRef.current
-                );
-                artPlayerRef.current.notice.show = `快进 ${formatQuickForwardDuration(
-                  seekStepSecondsRef.current
-                )}`;
-              }
-            };
-
-            // 监听全屏状态变化
-            const updateVisibility = () => {
-              const isFullscreen = artPlayerRef.current?.fullscreen || artPlayerRef.current?.fullscreenWeb || !!document.fullscreenElement;
-              const isMobile = Math.min(window.innerWidth, window.innerHeight) < 768;
-              const controlsVisible = !artPlayerRef.current?.template?.$player?.classList.contains('art-hide-cursor');
-
-              if (container) {
-                const shouldShow = isFullscreen && isMobile && controlsVisible;
-                container.style.display = shouldShow ? 'block' : 'none';
-              }
-            };
-
-            artPlayerRef.current.on('fullscreen', updateVisibility);
-            artPlayerRef.current.on('fullscreenWeb', updateVisibility);
-            document.addEventListener('fullscreenchange', updateVisibility);
-            window.addEventListener('resize', updateVisibility);
-
-            // 监听鼠标移动和视频事件来检测控件显示/隐藏
-            artPlayerRef.current.on('video:timeupdate', updateVisibility);
-            if (artPlayerRef.current.template?.$player) {
-              const observer = new MutationObserver(updateVisibility);
-              observer.observe(artPlayerRef.current.template.$player, {
-                attributes: true,
-                attributeFilter: ['class']
-              });
-            }
-
-            updateVisibility();
-          },
-        });
 
         // 监听视频可播放事件，这时恢复播放进度更可靠
         artPlayerRef.current.on('video:canplay', () => {
@@ -9593,54 +9374,58 @@ function PlayPageClient() {
                     return `${m}:${s.toString().padStart(2, '0')}`;
                   };
 
-                  // 添加到播放器 layers
+                  // 添加到播放器 layers（放大热区并增加 9 秒自动淡出，避免永久遮挡画面与字幕）
                   playRecordJumpLayerRef.current = artPlayerRef.current.layers.add({
                     name: 'play-record-jump',
                     html: `
                       <div id="play-record-jump-container" style="
                         position: absolute;
-                        left: 16px;
-                        bottom: 60px;
+                        left: 12px;
+                        bottom: 58px;
                         z-index: 20;
                         display: flex;
                         align-items: center;
                         gap: 8px;
-                        padding: 8px 12px;
-                        background-color: rgba(0, 0, 0, 0.75);
-                        border-radius: 6px;
+                        padding: 6px 10px 6px 12px;
+                        background-color: rgba(0, 0, 0, 0.78);
+                        border: 1px solid rgba(255, 255, 255, 0.14);
+                        border-radius: 10px;
                         color: white;
-                        font-size: 14px;
+                        font-size: 13px;
                         font-family: system-ui, -apple-system, sans-serif;
-                        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-                        backdrop-filter: blur(4px);
+                        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+                        backdrop-filter: blur(6px);
                         pointer-events: auto;
                       ">
-                        <span style="margin-right: 4px;">
-                          上次播放到 ${formatTime(recordTime)}
+                        <span style="margin-right: 2px;">
+                          上次看到 ${formatTime(recordTime)}
                         </span>
                         <button id="play-record-jump-btn" style="
-                          padding: 4px 12px;
-                          background-color: rgba(255, 255, 255, 0.2);
-                          border: 1px solid rgba(255, 255, 255, 0.3);
-                          border-radius: 4px;
-                          color: white;
+                          min-height: 36px;
+                          padding: 0 12px;
+                          background-color: rgba(34, 197, 94, 0.25);
+                          border: 1px solid rgba(74, 222, 128, 0.45);
+                          border-radius: 8px;
+                          color: #bbf7d0;
                           font-size: 13px;
                           cursor: pointer;
                           transition: all 0.2s;
-                          font-weight: 500;
+                          font-weight: 600;
                         ">
                           跳转
                         </button>
                         <button id="play-record-dismiss-btn" style="
-                          padding: 4px 8px;
+                          min-width: 36px;
+                          min-height: 36px;
+                          padding: 0 6px;
                           background-color: transparent;
                           border: none;
-                          color: rgba(255, 255, 255, 0.7);
+                          color: rgba(255, 255, 255, 0.75);
                           font-size: 18px;
                           cursor: pointer;
                           line-height: 1;
                           transition: color 0.2s;
-                        " title="关闭">
+                        " title="关闭" aria-label="关闭续播提示">
                           ×
                         </button>
                       </div>
@@ -9655,43 +9440,39 @@ function PlayPageClient() {
                     },
                   });
 
+                  const removeJumpLayer = () => {
+                    playRecordJumpDismissedRef.current = true;
+                    if (playRecordJumpLayerRef.current && artPlayerRef.current) {
+                      try {
+                        artPlayerRef.current.layers.remove('play-record-jump');
+                      } catch {
+                        // ignore
+                      }
+                      playRecordJumpLayerRef.current = null;
+                    }
+                  };
+
+                  const autoHideTimer = schedulePlayerTimeout(removeJumpLayer, 9000);
+
                   // 绑定事件
                   const jumpBtn = document.getElementById('play-record-jump-btn');
                   const dismissBtn = document.getElementById('play-record-dismiss-btn');
 
                   if (jumpBtn) {
-                    jumpBtn.addEventListener('mouseenter', () => {
-                      jumpBtn.style.backgroundColor = 'rgba(255, 255, 255, 0.3)';
-                    });
-                    jumpBtn.addEventListener('mouseleave', () => {
-                      jumpBtn.style.backgroundColor = 'rgba(255, 255, 255, 0.2)';
-                    });
                     jumpBtn.addEventListener('click', () => {
+                      window.clearTimeout(autoHideTimer);
                       if (artPlayerRef.current) {
                         artPlayerRef.current.currentTime = recordTime;
                         artPlayerRef.current.notice.show = `已跳转到 ${formatTime(recordTime)}`;
                       }
-                      playRecordJumpDismissedRef.current = true;
-                      if (playRecordJumpLayerRef.current) {
-                        artPlayerRef.current.layers.remove('play-record-jump');
-                        playRecordJumpLayerRef.current = null;
-                      }
+                      removeJumpLayer();
                     });
                   }
 
                   if (dismissBtn) {
-                    dismissBtn.addEventListener('mouseenter', () => {
-                      dismissBtn.style.color = 'white';
-                    });
-                    dismissBtn.addEventListener('mouseleave', () => {
-                      dismissBtn.style.color = 'rgba(255, 255, 255, 0.7)';
-                    });
                     dismissBtn.addEventListener('click', () => {
-                      playRecordJumpDismissedRef.current = true;
-                      if (playRecordJumpLayerRef.current) {
-                        artPlayerRef.current.layers.remove('play-record-jump');
-                        playRecordJumpLayerRef.current = null;
-                      }
+                      window.clearTimeout(autoHideTimer);
+                      removeJumpLayer();
                     });
                   }
 
@@ -9791,7 +9572,7 @@ function PlayPageClient() {
               try {
                 const playPromise = fallbackVideo.play();
                 if (playPromise && typeof playPromise.catch === 'function') {
-                  playPromise.catch(() => {});
+                  playPromise.catch(() => undefined);
                 }
               } catch {
                 // ignore
@@ -9799,8 +9580,36 @@ function PlayPageClient() {
               return;
             }
           }
-          // 如果已经成功播放过一段时间，忽略后续错误（可能是短暂网络波动）
+          // 播中（currentTime > 0）网络波动/切网断流：先自动尝试恢复一次，仍失败则给出重试引导不再静默卡死
           if (artPlayerRef.current && artPlayerRef.current.currentTime > 0) {
+            const now = Date.now();
+            const state = midPlayRecoveryRef.current;
+            if (now - state.lastAt > 20000) {
+              state.attempts = 0;
+            }
+            state.lastAt = now;
+            if (state.attempts < 1) {
+              state.attempts += 1;
+              const savedPos = artPlayerRef.current.currentTime;
+              resumeTimeRef.current = savedPos;
+              artPlayerRef.current.notice.show = '网络波动，正在尝试恢复播放…';
+              const v = artPlayerRef.current.video as HTMLVideoElement & { hls?: any };
+              try {
+                if (v?.hls) {
+                  v.hls.startLoad(savedPos);
+                } else if (v) {
+                  v.load();
+                  v.currentTime = savedPos;
+                  void v.play?.().catch(() => undefined);
+                }
+              } catch {
+                // ignore
+              }
+              return;
+            }
+            const savedPos = artPlayerRef.current.currentTime;
+            resumeTimeRef.current = savedPos;
+            setVideoError('播放中断（网络切换或连接断开），请点击重试');
             return;
           }
           // 原生 <video> 播放失败（非 HLS.js 管理的场景，如无后缀的直链）
@@ -10042,9 +9851,242 @@ function PlayPageClient() {
         ? '切换剧集'
         : '视频加载中';
 
+  // 接入 MediaSession：支持手机锁屏与系统通知栏展示剧集信息、暂停/快进与上下集切换
+  useEffect(() => {
+    if (
+      typeof navigator === 'undefined' ||
+      !('mediaSession' in navigator) ||
+      !videoTitle
+    ) {
+      return;
+    }
+    const ms = navigator.mediaSession;
+    try {
+      const artwork = videoCover
+        ? [{ src: processImageUrl(videoCover), sizes: '512x512', type: 'image/jpeg' }]
+        : [];
+      if (typeof window !== 'undefined' && 'MediaMetadata' in window) {
+        ms.metadata = new window.MediaMetadata({
+          title: shouldShowEpisodeLabel
+            ? `${videoTitle} - ${episodeLabel}`
+            : videoTitle,
+          artist: detail?.source_name || siteName || 'MoonTVPlus',
+          album: videoTitle,
+          artwork,
+        });
+      }
+      ms.setActionHandler('play', () => {
+        void artPlayerRef.current?.play?.();
+      });
+      ms.setActionHandler('pause', () => {
+        artPlayerRef.current?.pause?.();
+      });
+      ms.setActionHandler('seekbackward', (details) => {
+        const player = artPlayerRef.current;
+        if (!player || playSync.shouldDisableControls) return;
+        const step = details?.seekOffset || seekStepSecondsRef.current;
+        player.currentTime = calculateSeekTime(
+          player.currentTime,
+          player.duration,
+          -1,
+          step
+        );
+      });
+      ms.setActionHandler('seekforward', (details) => {
+        const player = artPlayerRef.current;
+        if (!player || playSync.shouldDisableControls) return;
+        const step = details?.seekOffset || seekStepSecondsRef.current;
+        player.currentTime = calculateSeekTime(
+          player.currentTime,
+          player.duration,
+          1,
+          step
+        );
+      });
+      ms.setActionHandler('seekto', (details) => {
+        const player = artPlayerRef.current;
+        if (
+          !player ||
+          playSync.shouldDisableControls ||
+          typeof details?.seekTime !== 'number'
+        ) {
+          return;
+        }
+        player.currentTime = details.seekTime;
+      });
+      ms.setActionHandler(
+        'previoustrack',
+        !playSync.shouldDisableControls && adjacentEpisode(-1) >= 0
+          ? () => handlePreviousEpisode()
+          : null
+      );
+      ms.setActionHandler(
+        'nexttrack',
+        !playSync.shouldDisableControls && adjacentEpisode(1) >= 0
+          ? () => handleNextEpisode()
+          : null
+      );
+    } catch {
+      // 忽略部分浏览器不支持的 MediaSession action
+    }
+    return () => {
+      try {
+        ms.setActionHandler('play', null);
+        ms.setActionHandler('pause', null);
+        ms.setActionHandler('seekbackward', null);
+        ms.setActionHandler('seekforward', null);
+        ms.setActionHandler('seekto', null);
+        ms.setActionHandler('previoustrack', null);
+        ms.setActionHandler('nexttrack', null);
+      } catch {
+        // ignore
+      }
+    };
+  }, [
+    videoTitle,
+    videoCover,
+    episodeLabel,
+    shouldShowEpisodeLabel,
+    detail?.source_name,
+    siteName,
+    currentEpisodeIndex,
+    totalEpisodes,
+    playSync.shouldDisableControls,
+  ]);
+
+  const applyDanmakuSettingsFromSheet = (next: DanmakuSettings) => {
+    setDanmakuSettings(next);
+    danmakuSettingsRef.current = next;
+    saveDanmakuSettings(next);
+    const plugin = danmakuPluginRef.current;
+    if (plugin && typeof plugin.config === 'function') {
+      try {
+        plugin.config({
+          opacity: next.opacity,
+          fontSize: next.fontSize,
+          speed: next.speed,
+          margin: [next.marginTop, next.marginBottom],
+          synchronousPlayback: next.synchronousPlayback,
+        });
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const toggleDanmakuVisibleFromSheet = (nextVisible: boolean) => {
+    danmakuDisplayStateRef.current = nextVisible;
+    setDanmakuVisibleState(nextVisible);
+    saveDanmakuDisplayState(nextVisible);
+    const plugin = danmakuPluginRef.current;
+    if (plugin) {
+      try {
+        if (nextVisible) plugin.show?.();
+        else plugin.hide?.();
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const toggleDanmakuHeatmapFromSheet = (nextEnabled: boolean) => {
+    try {
+      localStorage.setItem('danmaku_heatmap_enabled', String(nextEnabled));
+    } catch {
+      // ignore
+    }
+    setDanmakuHeatmapEnabled(nextEnabled);
+  };
+
+  const buildExternalPlaybackUrl = () => {
+    let urlToUse = videoUrl;
+    if (
+      sourceProxyMode &&
+      detail?.episodes &&
+      currentEpisodeIndex < detail.episodes.length
+    ) {
+      urlToUse = detail.episodes[currentEpisodeIndex];
+    }
+    const tokenParam = proxyToken
+      ? `&token=${encodeURIComponent(proxyToken)}`
+      : '';
+    return externalPlayerAdBlock
+      ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(urlToUse)}&source=${encodeURIComponent(currentSource)}${tokenParam}`
+      : urlToUse;
+  };
+
+  const mobileExternalPlayers = useMemo(() => {
+    const isAppleMobile =
+      typeof navigator !== 'undefined' &&
+      /iPad|iPhone|iPod/.test(navigator.userAgent);
+    const list = [
+      {
+        id: 'app',
+        name: 'App 打开',
+        desc: 'MoonTVPlus 客户端',
+        onClick: () => {
+          const currentPath = (
+            window.location.pathname + window.location.search
+          ).replace(/^\//, '');
+          window.open(`moontvplus://${currentPath}`, '_blank');
+        },
+      },
+      {
+        id: 'mxplayer',
+        name: 'MX Player',
+        desc: 'Android 推荐播放器',
+        iconSrc: '/players/mxplayer.png',
+        onClick: () => {
+          const proxyUrl = buildExternalPlaybackUrl();
+          window.open(
+            `intent://${proxyUrl}#Intent;package=com.mxtech.videoplayer.ad;S.title=${encodeURIComponent(videoTitle)};end`,
+            '_blank'
+          );
+        },
+      },
+      {
+        id: 'nplayer',
+        name: 'nPlayer',
+        desc: 'iOS / 移动端推荐',
+        iconSrc: '/players/nplayer.png',
+        onClick: () => {
+          const proxyUrl = buildExternalPlaybackUrl();
+          window.open(`nplayer-${proxyUrl}`, '_blank');
+        },
+      },
+      {
+        id: 'vlc',
+        name: 'VLC',
+        desc: '全平台通用播放器',
+        iconSrc: '/players/vlc.png',
+        onClick: () => {
+          const proxyUrl = buildExternalPlaybackUrl();
+          window.open(`vlc://${proxyUrl}`, '_blank');
+        },
+      },
+    ];
+    // iOS 把 nPlayer 提前，Android 把 MX Player 提前
+    if (isAppleMobile) {
+      return [list[2], list[3], list[0], list[1]];
+    }
+    return [list[1], list[3], list[0], list[2]];
+  }, [
+    videoUrl,
+    videoTitle,
+    sourceProxyMode,
+    detail?.episodes,
+    currentEpisodeIndex,
+    proxyToken,
+    externalPlayerAdBlock,
+    currentSource,
+  ]);
+
   if (loading) {
     return (
-      <PageLayout activePath='/play' hideNavigation={isWebFullscreen}>
+      <PageLayout
+        activePath='/play'
+        hideNavigation={isWebFullscreen || isImmersiveFullscreenState}
+      >
         {/* fixed 铺满视口：main 在移动端有 3rem 顶距和底部安全区，
             用 min-h-screen 会把内容整体压到视口中心偏下 */}
         <div className='mtv-load-overlay fixed inset-0 flex items-center justify-center pointer-events-none'>
@@ -10199,11 +10241,18 @@ function PlayPageClient() {
               {/* 操作按钮 */}
               <div className='space-y-3'>
                 <button
-                  onClick={() =>
-                    videoTitle
-                      ? router.push(`/search?q=${encodeURIComponent(videoTitle)}`)
-                      : router.back()
-                  }
+                  onClick={() => {
+                    if (!videoTitle) {
+                      router.back();
+                      return;
+                    }
+                    const special =
+                      searchParams.get('special') === '1' ||
+                      isSpecialSourceContext();
+                    router.push(
+                      `${special ? '/under' : '/search'}?q=${encodeURIComponent(videoTitle)}`
+                    );
+                  }}
                   className='flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 px-6 py-3 font-medium text-white shadow-lg transition-all duration-200 hover:scale-105 hover:from-green-600 hover:to-emerald-700 hover:shadow-xl'
                 >
                   {videoTitle ? (
@@ -10277,7 +10326,10 @@ function PlayPageClient() {
 
 
   return (
-    <PageLayout activePath='/play' hideNavigation={isWebFullscreen}>
+    <PageLayout
+      activePath='/play'
+      hideNavigation={isWebFullscreen || isImmersiveFullscreenState}
+    >
       {/* TMDB背景图 */}
       {tmdbBackdrop && (
         <div
@@ -10292,7 +10344,10 @@ function PlayPageClient() {
         />
       )}
       {danmakuPicker && (
-        <DanmakuSourceOverlay target={danmakuStatusTarget}>
+        <DanmakuSourceOverlay
+          target={danmakuStatusTarget}
+          onDismiss={dismissDanmakuSources}
+        >
           <div className='flex h-full max-h-[36rem] w-full max-w-2xl flex-col rounded-2xl bg-white p-3 text-gray-900 shadow-2xl dark:bg-gray-800 dark:text-white'>
             <div className='mb-2 flex items-center justify-between gap-2'>
               <h3 className='truncate font-semibold'>手动选择本集弹幕</h3>
@@ -10314,7 +10369,10 @@ function PlayPageClient() {
       )}
       {/* 弹幕源选择对话框 */}
       {danmakuMatches.length > 0 && (
-        <DanmakuSourceOverlay target={danmakuStatusTarget}>
+        <DanmakuSourceOverlay
+          target={danmakuStatusTarget}
+          onDismiss={dismissDanmakuSources}
+        >
           <div className='relative flex w-full max-w-2xl max-h-[95%] flex-col bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden'>
             {/* 标题栏 */}
             <div className='sticky top-0 z-10 bg-gradient-to-r from-green-500 to-emerald-600 px-6 py-4'>
@@ -10418,8 +10476,8 @@ function PlayPageClient() {
                           弹幕库 ID: {anime.animeId}
                         </div>
 
-                        {/* 提示信息 */}
-                        <div className='text-sm text-gray-600 dark:text-gray-300 pt-1
+                        {/* 提示信息（仅桌面悬浮展示，避免移动端占白行） */}
+                        <div className='hidden sm:block text-sm text-gray-600 dark:text-gray-300 pt-1
                                       opacity-0 group-hover:opacity-100 transition-opacity duration-200'>
                           点击选择此弹幕源
                         </div>
@@ -10524,32 +10582,33 @@ function PlayPageClient() {
           </div>
 
           <div
-            className={`grid gap-4 lg:h-[500px] xl:h-[650px] 2xl:h-[750px] transition-all duration-300 ease-in-out ${isEpisodeSelectorCollapsed
+            className={`grid gap-3 lg:gap-4 lg:h-[500px] xl:h-[650px] 2xl:h-[750px] transition-all duration-300 ease-in-out ${isEpisodeSelectorCollapsed
               ? 'grid-cols-1'
-              : 'grid-cols-1 md:grid-cols-4'
+              : 'grid-cols-1 lg:grid-cols-4'
               }`}
           >
-            {/* 播放器 */}
+            {/* 播放器：移动端通栏比例 + 吸顶；lg 及以上 3:1 分栏 */}
             <div
-              className={`transition-all duration-300 ease-in-out rounded-xl border border-line flex flex-col ${isEpisodeSelectorCollapsed ? 'col-span-1' : 'md:col-span-3'
+              className={`transition-all duration-300 ease-in-out rounded-none sm:rounded-xl border-y sm:border border-line flex flex-col -mx-4 sm:mx-0 lg:mx-0 ${isEpisodeSelectorCollapsed ? 'col-span-1' : 'lg:col-span-3'
                 }`}
             >
-              {/* 播放器容器 */}
-              <div className='relative w-full h-[300px] lg:flex-1 lg:min-h-0'>
+              {/* 播放器容器：移动端吸顶贴合 MobileHeader 下方，边看边选集/刷评论 */}
+              <div className='sticky top-[calc(56px+var(--safe-top,0px))] z-30 lg:static lg:z-auto relative w-full aspect-video max-h-[48dvh] bg-black sm:rounded-t-[14px] lg:rounded-[14px] lg:aspect-auto lg:max-h-none lg:flex-1 lg:min-h-0'>
                 <div
                   ref={artRef}
-                  className='bg-black w-full h-full rounded-[14px] overflow-hidden shadow-sm'
+                  className='bg-black w-full h-full sm:rounded-t-[14px] lg:rounded-[14px] overflow-hidden shadow-sm'
                 ></div>
 
-                {/* 换源加载蒙层 */}
+                {/* 换源加载/报错蒙层：全屏时 Portal 至全屏宿主，确保全屏切集报错可见且可点重试 */}
                 {(isVideoLoading || videoError) && (
-                  <div className='absolute inset-0 bg-black/85 backdrop-blur-sm rounded-xl flex items-center justify-center z-[500] transition-all duration-300'>
-                    <div className='text-center max-w-md mx-auto px-6'>
+                  <PlayerFullscreenOverlay target={danmakuStatusTarget}>
+                  <div className='absolute inset-0 bg-black/85 backdrop-blur-sm sm:rounded-xl flex items-center justify-center z-[500] overflow-y-auto py-3 transition-all duration-300'>
+                    <div className='text-center max-w-md mx-auto px-5 my-auto'>
                       {videoError ? (
                         // 错误显示
                         <>
                           {/* 错误图标：跟页面级失败态同款，遮罩是深色底所以钉暗色 */}
-                          <div className='relative mb-4 lg:mb-8'>
+                          <div className='relative mb-3 lg:mb-8'>
                             {/* 失败态款式（旧版那一套各页自备） */}
                             <LoadingErrorStyle
                               steps={VIDEO_LOAD_STEPS}
@@ -10558,8 +10617,8 @@ function PlayPageClient() {
                               onDark
                               legacy={
                                 <>
-                                  <div className='relative mx-auto w-24 h-24 bg-gradient-to-r from-red-500 to-rose-600 rounded-2xl shadow-2xl flex items-center justify-center'>
-                                    <div className='text-white text-4xl'>⚠️</div>
+                                  <div className='relative mx-auto w-20 h-20 lg:w-24 lg:h-24 bg-gradient-to-r from-red-500 to-rose-600 rounded-2xl shadow-2xl flex items-center justify-center'>
+                                    <div className='text-white text-3xl lg:text-4xl'>⚠️</div>
                                   </div>
                                 </>
                               }
@@ -10568,52 +10627,53 @@ function PlayPageClient() {
 
                           {/* 错误消息 */}
                           <div className='space-y-2 lg:space-y-4'>
-                            <p className='text-xl font-semibold text-white'>
+                            <p className='text-lg lg:text-xl font-semibold text-white'>
                               播放失败
                             </p>
-                            <p className='mtv-err-box text-base text-gray-300'>
+                            <p className='mtv-err-box text-sm lg:text-base text-gray-300 break-words'>
                               {videoError}
                             </p>
-                            <button
-                              onClick={() => {
-                                if (videoErrorRetryRef.current) {
-                                  void videoErrorRetryRef.current();
-                                  return;
-                                }
-                                setVideoError(null);
-                                setIsVideoLoading(true);
-                                // 重新加载视频
-                                if (artPlayerRef.current) {
-                                  artPlayerRef.current.url = videoUrl;
-                                }
-                              }}
-                              className='app-primary min-h-11 mt-4 px-6 py-2 rounded-lg transition-colors duration-200'
-                            >
-                              重试
-                            </button>
-                            {/* 直链播放 CORS 失败时，显示"使用代理播放"按钮 */}
-                            {!proxyAttemptedRef.current && (corsFailedUrl || (isDirectPlay && videoUrl && !videoUrl.includes('/api/proxy-m3u8'))) && (
+                            <div className='mt-3 flex flex-wrap items-center justify-center gap-3'>
                               <button
+                                type='button'
                                 onClick={() => {
-                                  const originalUrl = corsFailedUrl || videoUrl;
-                                  // 记忆域名到 localStorage
-                                  addDirectplayProxyDomain(originalUrl);
-                                  // 构建代理 URL
-                                  const tokenParam = proxyToken ? `&token=${encodeURIComponent(proxyToken)}` : '';
-                                  const proxyUrl = `/api/proxy-m3u8?url=${encodeURIComponent(originalUrl)}&source=directplay${tokenParam}`;
-                                  // 清除错误状态并重新播放
-                                  videoErrorRetryRef.current = null;
+                                  if (videoErrorRetryRef.current) {
+                                    void videoErrorRetryRef.current();
+                                    return;
+                                  }
                                   setVideoError(null);
-                                  setCorsFailedUrl(null);
                                   setIsVideoLoading(true);
-                                  proxyAttemptedRef.current = true;
-                                  setVideoUrl(proxyUrl);
+                                  // 重新加载视频
+                                  if (artPlayerRef.current) {
+                                    artPlayerRef.current.url = videoUrl;
+                                  }
                                 }}
-                                className='mt-4 ml-3 px-6 py-2 bg-gradient-to-r from-blue-500 to-indigo-600 text-white rounded-lg hover:from-blue-600 hover:to-indigo-700 transition-all duration-200'
+                                className='app-primary min-h-11 px-6 py-2 rounded-lg transition-colors duration-200'
                               >
-                                使用代理播放
+                                重试
                               </button>
-                            )}
+                              {/* 直链播放 CORS 失败时，显示"使用代理播放"按钮 */}
+                              {!proxyAttemptedRef.current && (corsFailedUrl || (isDirectPlay && videoUrl && !videoUrl.includes('/api/proxy-m3u8'))) && (
+                                <button
+                                  type='button'
+                                  onClick={() => {
+                                    const originalUrl = corsFailedUrl || videoUrl;
+                                    addDirectplayProxyDomain(originalUrl);
+                                    const tokenParam = proxyToken ? `&token=${encodeURIComponent(proxyToken)}` : '';
+                                    const proxyUrl = `/api/proxy-m3u8?url=${encodeURIComponent(originalUrl)}&source=directplay${tokenParam}`;
+                                    videoErrorRetryRef.current = null;
+                                    setVideoError(null);
+                                    setCorsFailedUrl(null);
+                                    setIsVideoLoading(true);
+                                    proxyAttemptedRef.current = true;
+                                    setVideoUrl(proxyUrl);
+                                  }}
+                                  className='min-h-11 px-6 py-2 bg-gradient-to-r from-blue-500 to-indigo-600 text-white rounded-lg hover:from-blue-600 hover:to-indigo-700 transition-all duration-200'
+                                >
+                                  使用代理播放
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </>
                       ) : (
@@ -10626,30 +10686,14 @@ function PlayPageClient() {
                           legacy={
                             <>
                               {/* 动画影院图标 */}
-                              <div className='relative mb-8'>
-                                <div className='relative mx-auto w-24 h-24 bg-gradient-to-r from-green-500 to-emerald-600 rounded-2xl shadow-2xl flex items-center justify-center transform hover:scale-105 transition-transform duration-300'>
-                                  <div className='text-white text-4xl'>🎬</div>
-                                  {/* 旋转光环 */}
+                              <div className='relative mb-6 lg:mb-8'>
+                                <div className='relative mx-auto w-20 h-20 lg:w-24 lg:h-24 bg-gradient-to-r from-green-500 to-emerald-600 rounded-2xl shadow-2xl flex items-center justify-center transform hover:scale-105 transition-transform duration-300'>
+                                  <div className='text-white text-3xl lg:text-4xl'>🎬</div>
                                   <div className='absolute -inset-2 bg-gradient-to-r from-green-500 to-emerald-600 rounded-2xl opacity-20 animate-spin'></div>
                                 </div>
-
-                                {/* 浮动粒子效果 */}
-                                <div className='absolute top-0 left-0 w-full h-full pointer-events-none'>
-                                  <div className='absolute top-2 left-2 w-2 h-2 bg-green-400 rounded-full animate-bounce'></div>
-                                  <div
-                                    className='absolute top-4 right-4 w-1.5 h-1.5 bg-emerald-400 rounded-full animate-bounce'
-                                    style={{ animationDelay: '0.5s' }}
-                                  ></div>
-                                  <div
-                                    className='absolute bottom-3 left-6 w-1 h-1 bg-lime-400 rounded-full animate-bounce'
-                                    style={{ animationDelay: '1s' }}
-                                  ></div>
-                                </div>
                               </div>
-
-                              {/* 换源消息 */}
                               <div className='space-y-2'>
-                                <p className='text-xl font-semibold text-white animate-pulse'>
+                                <p className='text-lg lg:text-xl font-semibold text-white animate-pulse'>
                                   {videoLoadingStage === 'sourceChanging'
                                     ? '🔄 切换播放源...'
                                     : '🔄 视频加载中...'}
@@ -10661,19 +10705,22 @@ function PlayPageClient() {
                       )}
                     </div>
                   </div>
+                  </PlayerFullscreenOverlay>
                 )}
 
-                {/* 链接刷新提示（右上角，无遮罩） */}
+                {/* 链接刷新提示（全屏态同步 Portal） */}
                 {isRefreshingUrl && (
-                  <div className='absolute top-3 right-3 z-50 pointer-events-none'>
-                    <div className='bg-black/70 text-white px-3 py-1.5 rounded-md flex items-center gap-2 text-sm border border-green-500/30 shadow-lg'>
-                      <svg className='animate-spin h-4 w-4' viewBox='0 0 24 24'>
-                        <circle className='opacity-25' cx='12' cy='12' r='10' stroke='currentColor' strokeWidth='4' fill='none' />
-                        <path className='opacity-75' fill='currentColor' d='M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z' />
-                      </svg>
-                      <span>正在刷新链接...</span>
+                  <PlayerFullscreenOverlay target={danmakuStatusTarget}>
+                    <div className='absolute top-3 right-3 z-[520] pointer-events-none'>
+                      <div className='bg-black/75 text-white px-3 py-1.5 rounded-md flex items-center gap-2 text-sm border border-green-500/30 shadow-lg'>
+                        <svg className='animate-spin h-4 w-4' viewBox='0 0 24 24'>
+                          <circle className='opacity-25' cx='12' cy='12' r='10' stroke='currentColor' strokeWidth='4' fill='none' />
+                          <path className='opacity-75' fill='currentColor' d='M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z' />
+                        </svg>
+                        <span>正在刷新链接...</span>
+                      </div>
                     </div>
-                  </div>
+                  </PlayerFullscreenOverlay>
                 )}
 
                 {/* 重试只重新加载本集弹幕，不切换视频或重置播放进度。 */}
@@ -10691,9 +10738,129 @@ function PlayPageClient() {
 
               </div>
 
-              {/* 第三方应用打开按钮 - 观影室同步状态下隐藏 */}
+              {/* 移动端快捷操作栏：高频收藏 / 弹幕设置 / 详情 / AI / 网盘前移至播放器正下方，大热区且暗背景高对比 */}
+              {!isDirectPlay && (
+                <div className='lg:hidden flex items-center gap-2 overflow-x-auto scrollbar-hide px-3 pt-2.5 pb-1'>
+                  <button
+                    type='button'
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleToggleFavorite();
+                    }}
+                    className={`flex-shrink-0 inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full text-xs font-medium border transition-colors ${
+                      favorited
+                        ? 'border-red-500/50 bg-red-500/15 text-red-500 dark:text-red-400'
+                        : tmdbBackdrop
+                          ? 'border-white/25 bg-white/12 text-white'
+                          : 'border-line bg-[var(--app-surface-soft)] text-[var(--app-text)]'
+                    }`}
+                  >
+                    <Heart
+                      className={`h-4 w-4 ${favorited ? 'fill-red-500 text-red-500' : ''}`}
+                    />
+                    <span>{favorited ? '已收藏' : '收藏'}</span>
+                  </button>
+
+                  <button
+                    type='button'
+                    onClick={() => setShowDanmakuSettingsSheet(true)}
+                    className={`flex-shrink-0 inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full text-xs font-medium border transition-colors ${
+                      danmakuVisibleState
+                        ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                        : tmdbBackdrop
+                          ? 'border-white/25 bg-white/12 text-white'
+                          : 'border-line bg-[var(--app-surface-soft)] text-[var(--app-text)]'
+                    }`}
+                  >
+                    <MessageSquare className='h-4 w-4' />
+                    <span>弹幕{danmakuVisibleState ? '开' : '关'}</span>
+                  </button>
+
+                  {detail && (
+                    <button
+                      type='button'
+                      onClick={() => openDrawer('detail')}
+                      className={`flex-shrink-0 inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full text-xs font-medium border transition-colors ${
+                        tmdbBackdrop
+                          ? 'border-white/25 bg-white/12 text-white'
+                          : 'border-line bg-[var(--app-surface-soft)] text-[var(--app-text)]'
+                      }`}
+                    >
+                      <FileText className='h-4 w-4' />
+                      <span>详情</span>
+                    </button>
+                  )}
+
+                  {aiEnabled && detail && (
+                    <button
+                      type='button'
+                      onClick={() => openDrawer('aiChat')}
+                      className={`flex-shrink-0 inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full text-xs font-medium border transition-colors ${
+                        tmdbBackdrop
+                          ? 'border-white/25 bg-white/12 text-white'
+                          : 'border-line bg-[var(--app-surface-soft)] text-[var(--app-text)]'
+                      }`}
+                    >
+                      <Sparkles className='h-4 w-4' />
+                      <span>AI问片</span>
+                    </button>
+                  )}
+
+                  {netdiskSearchEnabled && (
+                    <button
+                      type='button'
+                      onClick={() => openDrawer('pansou')}
+                      className={`flex-shrink-0 inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full text-xs font-medium border transition-colors ${
+                        tmdbBackdrop
+                          ? 'border-white/25 bg-white/12 text-white'
+                          : 'border-line bg-[var(--app-surface-soft)] text-[var(--app-text)]'
+                      }`}
+                    >
+                      <Cloud className='h-4 w-4' />
+                      <span>网盘</span>
+                    </button>
+                  )}
+
+                  {detail && detail.source === 'xiaoya' && (
+                    <button
+                      type='button'
+                      onClick={() => openDrawer('correct')}
+                      className={`flex-shrink-0 inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full text-xs font-medium border transition-colors ${
+                        tmdbBackdrop
+                          ? 'border-white/25 bg-white/12 text-white'
+                          : 'border-line bg-[var(--app-surface-soft)] text-[var(--app-text)]'
+                      }`}
+                    >
+                      <AlertCircle className='h-4 w-4' />
+                      <span>纠错</span>
+                    </button>
+                  )}
+
+                  {videoDoubanId !== 0 && (
+                    <a
+                      href={`https://movie.douban.com/subject/${videoDoubanId.toString()}`}
+                      target='_blank'
+                      rel='noopener noreferrer'
+                      className={`flex-shrink-0 inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full text-xs font-medium border transition-colors ${
+                        tmdbBackdrop
+                          ? 'border-white/25 bg-white/12 text-white'
+                          : 'border-line bg-[var(--app-surface-soft)] text-[var(--app-text)]'
+                      }`}
+                    >
+                      <Star className='h-3.5 w-3.5 text-yellow-400 fill-yellow-400' />
+                      <span>
+                        {doubanRating && doubanRating.value > 0
+                          ? `豆瓣 ${doubanRating.value.toFixed(1)}`
+                          : '豆瓣'}
+                      </span>
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {/* 播放工具栏 - 移动端瘦身去桌面专属项并带短文字，观影室同步状态下隐藏 */}
               {videoUrl && !playSync.isInRoom && (
-                <div className='mt-3 px-2 lg:flex-shrink-0'>
+                <div className='mt-2 lg:mt-3 px-2 pb-2 lg:pb-0 lg:flex-shrink-0'>
                   <div className='library-player-tools app-panel scrollbar-hide p-2 w-full lg:w-auto overflow-x-auto' role='group' aria-label='播放工具'>
                     <div className='flex gap-2 flex-nowrap lg:flex-wrap items-center'>
                       <div className='flex gap-2 flex-nowrap lg:flex-wrap lg:justify-end lg:flex-1'>
@@ -10703,11 +10870,11 @@ function PlayPageClient() {
                             e.preventDefault();
                             setShowDownloadSelector(true);
                           }}
-                          className='group relative flex items-center justify-center gap-1 w-8 h-8 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border border-green-400 flex-shrink-0'
+                          className='group relative flex items-center justify-center gap-1.5 px-3 lg:px-2 py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border flex-shrink-0'
                           title='下载视频'
                         >
                           <svg
-                            className='w-4 h-4 flex-shrink-0 text-white'
+                            className='w-4 h-4 flex-shrink-0'
                             fill='none'
                             stroke='currentColor'
                             viewBox='0 0 24 24'
@@ -10719,7 +10886,7 @@ function PlayPageClient() {
                               d='M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4'
                             />
                           </svg>
-                          <span className='hidden lg:inline max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out text-white'>
+                          <span className='whitespace-nowrap lg:max-w-0 lg:group-hover:max-w-[100px] lg:overflow-hidden transition-all duration-200 ease-in-out'>
                             下载
                           </span>
                         </button>
@@ -10728,24 +10895,11 @@ function PlayPageClient() {
                         <button
                           onClick={(e) => {
                             e.preventDefault();
-                            // 如果当前是代理播放模式，使用原始 URL；否则使用当前 videoUrl
-                            let urlToUse = videoUrl;
-                            if (sourceProxyMode && detail?.episodes && currentEpisodeIndex < detail.episodes.length) {
-                              urlToUse = detail.episodes[currentEpisodeIndex];
-                            }
-                            // 使用代理 URL（与外部播放器逻辑一致）
-                            const tokenParam = proxyToken ? `&token=${encodeURIComponent(proxyToken)}` : '';
-                            const proxyUrl = externalPlayerAdBlock
-                              ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(urlToUse)}&source=${encodeURIComponent(currentSource)}${tokenParam}`
-                              : urlToUse;
-
-                            // 如果链接是相对路径，补充完整的 base URL
+                            const proxyUrl = buildExternalPlaybackUrl();
                             let finalUrl = proxyUrl;
                             if (proxyUrl && !proxyUrl.startsWith('http://') && !proxyUrl.startsWith('https://')) {
                               finalUrl = `${window.location.origin}${proxyUrl.startsWith('/') ? '' : '/'}${proxyUrl}`;
                             }
-
-                            // 复制到剪贴板
                             navigator.clipboard.writeText(finalUrl).then(() => {
                               setToast({
                                 message: '视频链接已复制到剪贴板',
@@ -10761,11 +10915,11 @@ function PlayPageClient() {
                               });
                             });
                           }}
-                          className='group relative flex items-center justify-center gap-1 w-8 h-8 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 bg-blue-500 hover:bg-blue-600 text-white text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border border-blue-400 flex-shrink-0'
+                          className='group relative flex items-center justify-center gap-1.5 px-3 lg:px-2 py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border flex-shrink-0'
                           title='复制视频链接'
                         >
                           <svg
-                            className='w-4 h-4 flex-shrink-0 text-white'
+                            className='w-4 h-4 flex-shrink-0'
                             fill='none'
                             stroke='currentColor'
                             viewBox='0 0 24 24'
@@ -10777,25 +10931,37 @@ function PlayPageClient() {
                               d='M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z'
                             />
                           </svg>
-                          <span className='hidden lg:inline max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out text-white'>
+                          <span className='whitespace-nowrap lg:max-w-0 lg:group-hover:max-w-[100px] lg:overflow-hidden transition-all duration-200 ease-in-out'>
                             复制链接
                           </span>
                         </button>
 
-                        {/* App打开 */}
+                        {/* 移动端统一外部播放器入口 */}
+                        <button
+                          type='button'
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setShowExternalPlayersSheet(true);
+                          }}
+                          className='flex lg:hidden items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm cursor-pointer border flex-shrink-0'
+                          title='使用外部播放器打开'
+                        >
+                          <ExternalLink className='w-4 h-4 flex-shrink-0' />
+                          <span className='whitespace-nowrap'>外部播放</span>
+                        </button>
+
+                        {/* App打开（桌面显示，移动端已收纳至外部播放抽屉） */}
                         <button
                           onClick={(e) => {
                             e.preventDefault();
-                            // 获取当前浏览器URL去除域名部分，并去除开头的/
                             const currentPath = (window.location.pathname + window.location.search).replace(/^\//, '');
-                            // 打开moontvplus协议
                             window.open(`moontvplus://${currentPath}`, '_blank');
                           }}
-                          className='group relative flex items-center justify-center gap-1 w-8 h-8 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 bg-blue-500 hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border border-blue-600 dark:border-blue-700 flex-shrink-0'
+                          className='hidden lg:flex group relative items-center justify-center gap-1 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border flex-shrink-0'
                           title='App打开'
                         >
                           <svg
-                            className='w-4 h-4 flex-shrink-0 text-white'
+                            className='w-4 h-4 flex-shrink-0'
                             fill='none'
                             stroke='currentColor'
                             viewBox='0 0 24 24'
@@ -10808,23 +10974,23 @@ function PlayPageClient() {
                               d='M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z'
                             />
                           </svg>
-                          <span className='hidden lg:inline max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out text-white'>
+                          <span className='max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out'>
                             App打开
                           </span>
                         </button>
 
-                        {/* PC Client 打开 */}
+                        {/* PC Client 打开（仅桌面显示） */}
                         <button
                           onClick={(e) => {
                             e.preventDefault();
                             const currentPath = (window.location.pathname + window.location.search).replace(/^\//, '');
                             window.open(`moontvpluspc://${currentPath}`, '_blank');
                           }}
-                          className='group relative flex items-center justify-center gap-1 w-8 h-8 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 bg-emerald-500 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-700 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border border-emerald-600 dark:border-emerald-700 flex-shrink-0'
+                          className='hidden lg:flex group relative items-center justify-center gap-1 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border flex-shrink-0'
                           title='PC Client打开'
                         >
                           <svg
-                            className='w-4 h-4 flex-shrink-0 text-white'
+                            className='w-4 h-4 flex-shrink-0'
                             fill='none'
                             stroke='currentColor'
                             viewBox='0 0 24 24'
@@ -10837,7 +11003,7 @@ function PlayPageClient() {
                               d='M4 5a2 2 0 012-2h12a2 2 0 012 2v10a2 2 0 01-2 2H6a2 2 0 01-2-2V5zm-2 15h20M8 20h8'
                             />
                           </svg>
-                          <span className='hidden lg:inline max-w-0 group-hover:max-w-[120px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out text-white'>
+                          <span className='max-w-0 group-hover:max-w-[120px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out'>
                             PC Client打开
                           </span>
                         </button>
@@ -10850,16 +11016,16 @@ function PlayPageClient() {
                               handleCreateWatchRoom();
                             }}
                             disabled={isCreatingRoom}
-                            className='group relative flex items-center justify-center gap-1 w-8 h-8 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 bg-purple-500 hover:bg-purple-600 dark:bg-purple-600 dark:hover:bg-purple-700 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border border-purple-600 dark:border-purple-700 flex-shrink-0 disabled:opacity-60 disabled:cursor-wait'
+                            className='group relative flex items-center justify-center gap-1.5 px-3 lg:px-2 py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border flex-shrink-0 disabled:opacity-60 disabled:cursor-wait'
                             title='创建观影室'
                           >
                             {isCreatingRoom ? (
-                              <Loader2 className='w-4 h-4 flex-shrink-0 text-white animate-spin' />
+                              <Loader2 className='w-4 h-4 flex-shrink-0 animate-spin' />
                             ) : (
-                              <Users className='w-4 h-4 flex-shrink-0 text-white' />
+                              <Users className='w-4 h-4 flex-shrink-0' />
                             )}
-                            <span className='hidden lg:inline max-w-0 group-hover:max-w-[120px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out text-white'>
-                              {isCreatingRoom ? '创建中' : '创建观影室'}
+                            <span className='whitespace-nowrap lg:max-w-0 lg:group-hover:max-w-[120px] lg:overflow-hidden transition-all duration-200 ease-in-out'>
+                              {isCreatingRoom ? '创建中' : '观影室'}
                             </span>
                           </button>
                         )}
@@ -10871,26 +11037,21 @@ function PlayPageClient() {
                               await handleCreateTranscodeSession();
                             }}
                             disabled={isTranscoding}
-                            className={`group relative flex items-center justify-center gap-1 w-8 h-8 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md overflow-hidden border flex-shrink-0 ${
-                              isTranscoding
-                                ? 'bg-amber-400 text-white border-amber-400 cursor-wait'
-                                : 'bg-amber-500 hover:bg-amber-600 text-white border-amber-500 cursor-pointer'
-                            }`}
+                            className='group relative flex items-center justify-center gap-1.5 px-3 lg:px-2 py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md overflow-hidden border flex-shrink-0'
                             title='转码播放'
                           >
                             {isTranscoding ? (
-                              <Loader2 className='w-4 h-4 flex-shrink-0 text-white animate-spin' />
+                              <Loader2 className='w-4 h-4 flex-shrink-0 animate-spin' />
                             ) : (
-                              <Router className='w-4 h-4 flex-shrink-0 text-white' />
+                              <Router className='w-4 h-4 flex-shrink-0' />
                             )}
-                            <span className='hidden lg:inline max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out text-white'>
+                            <span className='whitespace-nowrap lg:max-w-0 lg:group-hover:max-w-[100px] lg:overflow-hidden transition-all duration-200 ease-in-out'>
                               {isTranscoding ? '转码中' : '转码'}
                             </span>
                           </button>
                         )}
 
-                        {/* 短剧模式：分类名命中短剧时，切到竖屏沉浸播放页
-                            （本地设置禁用竖屏模式、或处于观影室内时不出这个入口） */}
+                        {/* 短剧模式 */}
                         {currentSource &&
                           currentId &&
                           !duanjuVerticalDisabled &&
@@ -10910,12 +11071,12 @@ function PlayPageClient() {
                                 if (fileName) params.set('fileName', fileName);
                                 router.push(`/duanju/play?${params.toString()}`);
                               }}
-                              className='group relative flex items-center justify-center gap-1 w-8 h-8 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border border-emerald-400 flex-shrink-0'
+                              className='group relative flex items-center justify-center gap-1.5 px-3 lg:px-2 py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border flex-shrink-0'
                               title='切换到短剧竖屏模式'
                               aria-label='切换到短剧竖屏模式'
                             >
                               <svg
-                                className='w-4 h-4 flex-shrink-0 text-white'
+                                className='w-4 h-4 flex-shrink-0'
                                 viewBox='0 0 24 24'
                                 fill='none'
                                 stroke='currentColor'
@@ -10926,225 +11087,126 @@ function PlayPageClient() {
                                 <rect x='7' y='2' width='10' height='20' rx='2' />
                                 <path d='M12 18h.01' />
                               </svg>
-                              <span className='hidden lg:inline max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out text-white'>
+                              <span className='whitespace-nowrap lg:max-w-0 lg:group-hover:max-w-[100px] lg:overflow-hidden transition-all duration-200 ease-in-out'>
                                 短剧模式
                               </span>
                             </button>
                           )}
 
-                        {/* 快捷键说明 */}
+                        {/* 快捷键说明（仅桌面显示） */}
                         <button
                           onClick={(e) => {
                             e.preventDefault();
                             setShowShortcutDialog(true);
                           }}
-                          className='group relative flex items-center justify-center gap-1 w-8 h-8 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 bg-gray-200 hover:bg-gray-300 dark:bg-gray-500 dark:hover:bg-gray-400 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border border-gray-300 dark:border-gray-500 flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-gray-950'
+                          className='hidden lg:flex group relative items-center justify-center gap-1 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border flex-shrink-0'
                           title='快捷键说明'
                           aria-label='查看播放快捷键说明'
                         >
-                          <Keyboard className='w-4 h-4 flex-shrink-0 text-gray-700 dark:text-gray-200' />
-                          <span className='hidden lg:inline max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out text-gray-700 dark:text-gray-200'>
+                          <Keyboard className='w-4 h-4 flex-shrink-0' />
+                          <span className='max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out'>
                             快捷键
                           </span>
                         </button>
 
-                        {/* PotPlayer */}
+                        {/* 以下第三方桌面/外部播放器在桌面平铺展示，移动端已收敛进「外部播放」抽屉 */}
                         <button
                           onClick={(e) => {
                             e.preventDefault();
-                            // 如果当前是代理播放模式，使用原始 URL；否则使用当前 videoUrl
-                            let urlToUse = videoUrl;
-                            if (sourceProxyMode && detail?.episodes && currentEpisodeIndex < detail.episodes.length) {
-                              urlToUse = detail.episodes[currentEpisodeIndex];
-                            }
-                            // 使用代理 URL
-                            const tokenParam = proxyToken ? `&token=${encodeURIComponent(proxyToken)}` : '';
-                            const proxyUrl = externalPlayerAdBlock
-                              ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(urlToUse)}&source=${encodeURIComponent(currentSource)}${tokenParam}`
-                              : urlToUse;
-                            // URL encode 避免冒号被吃掉
-                            window.open(`potplayer://${proxyUrl}`, '_blank');
+                            window.open(`potplayer://${buildExternalPlaybackUrl()}`, '_blank');
                           }}
-                          className='group relative flex items-center justify-center gap-1 w-8 h-8 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 bg-white hover:bg-gray-100 dark:bg-gray-700 dark:hover:bg-gray-600 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border border-gray-300 dark:border-gray-600 flex-shrink-0'
+                          className='hidden lg:flex group relative items-center justify-center gap-1 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border flex-shrink-0'
                           title='PotPlayer'
                         >
-                          <img
-                            src='/players/potplayer.png'
-                            alt='PotPlayer'
-                            className='w-4 h-4 flex-shrink-0'
-                          />
-                          <span className='hidden lg:inline max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out text-gray-700 dark:text-gray-200'>
+                          <img src='/players/potplayer.png' alt='PotPlayer' className='w-4 h-4 flex-shrink-0' />
+                          <span className='max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out'>
                             PotPlayer
                           </span>
                         </button>
 
-                        {/* VLC */}
                         <button
                           onClick={(e) => {
                             e.preventDefault();
-                            // 如果当前是代理播放模式，使用原始 URL；否则使用当前 videoUrl
-                            let urlToUse = videoUrl;
-                            if (sourceProxyMode && detail?.episodes && currentEpisodeIndex < detail.episodes.length) {
-                              urlToUse = detail.episodes[currentEpisodeIndex];
-                            }
-                            // 使用代理 URL
-                            const tokenParam = proxyToken ? `&token=${encodeURIComponent(proxyToken)}` : '';
-                            const proxyUrl = externalPlayerAdBlock
-                              ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(urlToUse)}&source=${encodeURIComponent(currentSource)}${tokenParam}`
-                              : urlToUse;
-                            // URL encode 避免冒号被吃掉
-                            window.open(`vlc://${proxyUrl}`, '_blank');
+                            window.open(`vlc://${buildExternalPlaybackUrl()}`, '_blank');
                           }}
-                          className='group relative flex items-center justify-center gap-1 w-8 h-8 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 bg-white hover:bg-gray-100 dark:bg-gray-700 dark:hover:bg-gray-600 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border border-gray-300 dark:border-gray-600 flex-shrink-0'
+                          className='hidden lg:flex group relative items-center justify-center gap-1 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border flex-shrink-0'
                           title='VLC'
                         >
-                          <img
-                            src='/players/vlc.png'
-                            alt='VLC'
-                            className='w-4 h-4 flex-shrink-0'
-                          />
-                          <span className='hidden lg:inline max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out text-gray-700 dark:text-gray-200'>
+                          <img src='/players/vlc.png' alt='VLC' className='w-4 h-4 flex-shrink-0' />
+                          <span className='max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out'>
                             VLC
                           </span>
                         </button>
 
-                        {/* MPV */}
                         <button
                           onClick={(e) => {
                             e.preventDefault();
-                            // 如果当前是代理播放模式，使用原始 URL；否则使用当前 videoUrl
-                            let urlToUse = videoUrl;
-                            if (sourceProxyMode && detail?.episodes && currentEpisodeIndex < detail.episodes.length) {
-                              urlToUse = detail.episodes[currentEpisodeIndex];
-                            }
-                            // 使用代理 URL
-                            const tokenParam = proxyToken ? `&token=${encodeURIComponent(proxyToken)}` : '';
-                            const proxyUrl = externalPlayerAdBlock
-                              ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(urlToUse)}&source=${encodeURIComponent(currentSource)}${tokenParam}`
-                              : urlToUse;
-                            // URL encode 避免冒号被吃掉
-                            window.open(`mpv://${proxyUrl}`, '_blank');
+                            window.open(`mpv://${buildExternalPlaybackUrl()}`, '_blank');
                           }}
-                          className='group relative flex items-center justify-center gap-1 w-8 h-8 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 bg-white hover:bg-gray-100 dark:bg-gray-700 dark:hover:bg-gray-600 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border border-gray-300 dark:border-gray-600 flex-shrink-0'
+                          className='hidden lg:flex group relative items-center justify-center gap-1 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border flex-shrink-0'
                           title='MPV'
                         >
-                          <img
-                            src='/players/mpv.png'
-                            alt='MPV'
-                            className='w-4 h-4 flex-shrink-0'
-                          />
-                          <span className='hidden lg:inline max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out text-gray-700 dark:text-gray-200'>
+                          <img src='/players/mpv.png' alt='MPV' className='w-4 h-4 flex-shrink-0' />
+                          <span className='max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out'>
                             MPV
                           </span>
                         </button>
 
-                        {/* MX Player */}
                         <button
                           onClick={(e) => {
                             e.preventDefault();
-                            // 如果当前是代理播放模式，使用原始 URL；否则使用当前 videoUrl
-                            let urlToUse = videoUrl;
-                            if (sourceProxyMode && detail?.episodes && currentEpisodeIndex < detail.episodes.length) {
-                              urlToUse = detail.episodes[currentEpisodeIndex];
-                            }
-                            // 使用代理 URL
-                            const tokenParam = proxyToken ? `&token=${encodeURIComponent(proxyToken)}` : '';
-                            const proxyUrl = externalPlayerAdBlock
-                              ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(urlToUse)}&source=${encodeURIComponent(currentSource)}${tokenParam}`
-                              : urlToUse;
                             window.open(
-                              `intent://${proxyUrl}#Intent;package=com.mxtech.videoplayer.ad;S.title=${encodeURIComponent(
-                                videoTitle
-                              )};end`,
+                              `intent://${buildExternalPlaybackUrl()}#Intent;package=com.mxtech.videoplayer.ad;S.title=${encodeURIComponent(videoTitle)};end`,
                               '_blank'
                             );
                           }}
-                          className='group relative flex items-center justify-center gap-1 w-8 h-8 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 bg-white hover:bg-gray-100 dark:bg-gray-700 dark:hover:bg-gray-600 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border border-gray-300 dark:border-gray-600 flex-shrink-0'
+                          className='hidden lg:flex group relative items-center justify-center gap-1 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border flex-shrink-0'
                           title='MX Player'
                         >
-                          <img
-                            src='/players/mxplayer.png'
-                            alt='MX Player'
-                            className='w-4 h-4 flex-shrink-0'
-                          />
-                          <span className='hidden lg:inline max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out text-gray-700 dark:text-gray-200'>
+                          <img src='/players/mxplayer.png' alt='MX Player' className='w-4 h-4 flex-shrink-0' />
+                          <span className='max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out'>
                             MX Player
                           </span>
                         </button>
 
-                        {/* nPlayer */}
                         <button
                           onClick={(e) => {
                             e.preventDefault();
-                            // 如果当前是代理播放模式，使用原始 URL；否则使用当前 videoUrl
-                            let urlToUse = videoUrl;
-                            if (sourceProxyMode && detail?.episodes && currentEpisodeIndex < detail.episodes.length) {
-                              urlToUse = detail.episodes[currentEpisodeIndex];
-                            }
-                            // 使用代理 URL
-                            const tokenParam = proxyToken ? `&token=${encodeURIComponent(proxyToken)}` : '';
-                            const proxyUrl = externalPlayerAdBlock
-                              ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(urlToUse)}&source=${encodeURIComponent(currentSource)}${tokenParam}`
-                              : urlToUse;
-                            window.open(`nplayer-${proxyUrl}`, '_blank');
+                            window.open(`nplayer-${buildExternalPlaybackUrl()}`, '_blank');
                           }}
-                          className='group relative flex items-center justify-center gap-1 w-8 h-8 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 bg-white hover:bg-gray-100 dark:bg-gray-700 dark:hover:bg-gray-600 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border border-gray-300 dark:border-gray-600 flex-shrink-0'
+                          className='hidden lg:flex group relative items-center justify-center gap-1 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border flex-shrink-0'
                           title='nPlayer'
                         >
-                          <img
-                            src='/players/nplayer.png'
-                            alt='nPlayer'
-                            className='w-4 h-4 flex-shrink-0'
-                          />
-                          <span className='hidden lg:inline max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out text-gray-700 dark:text-gray-200'>
+                          <img src='/players/nplayer.png' alt='nPlayer' className='w-4 h-4 flex-shrink-0' />
+                          <span className='max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out'>
                             nPlayer
                           </span>
                         </button>
 
-                        {/* IINA */}
                         <button
                           onClick={(e) => {
                             e.preventDefault();
-                            // 如果当前是代理播放模式，使用原始 URL；否则使用当前 videoUrl
-                            let urlToUse = videoUrl;
-                            if (sourceProxyMode && detail?.episodes && currentEpisodeIndex < detail.episodes.length) {
-                              urlToUse = detail.episodes[currentEpisodeIndex];
-                            }
-                            // 使用代理 URL
-                            const tokenParam = proxyToken ? `&token=${encodeURIComponent(proxyToken)}` : '';
-                            const proxyUrl = externalPlayerAdBlock
-                              ? `${window.location.origin}/api/proxy-m3u8?url=${encodeURIComponent(urlToUse)}&source=${encodeURIComponent(currentSource)}${tokenParam}`
-                              : urlToUse;
                             window.open(
-                              `iina://weblink?url=${encodeURIComponent(
-                                proxyUrl
-                              )}`,
+                              `iina://weblink?url=${encodeURIComponent(buildExternalPlaybackUrl())}`,
                               '_blank'
                             );
                           }}
-                          className='group relative flex items-center justify-center gap-1 w-8 h-8 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 bg-white hover:bg-gray-100 dark:bg-gray-700 dark:hover:bg-gray-600 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border border-gray-300 dark:border-gray-600 flex-shrink-0'
+                          className='hidden lg:flex group relative items-center justify-center gap-1 lg:w-auto lg:h-auto lg:px-2 lg:py-1.5 text-xs font-medium rounded-md transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer overflow-hidden border flex-shrink-0'
                           title='IINA'
                         >
-                          <img
-                            src='/players/iina.png'
-                            alt='IINA'
-                            className='w-4 h-4 flex-shrink-0'
-                          />
-                          <span className='hidden lg:inline max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out text-gray-700 dark:text-gray-200'>
+                          <img src='/players/iina.png' alt='IINA' className='w-4 h-4 flex-shrink-0' />
+                          <span className='max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap transition-all duration-200 ease-in-out'>
                             IINA
                           </span>
                         </button>
                       </div>
 
-                      {/* 去广告开关 */}
+                      {/* 外部链接去广告开关（明确语义，避免与网页播放器去广告混淆） */}
                       <button
                         onClick={toggleToolbarAdBlock}
                         aria-pressed={externalPlayerAdBlock}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer border flex-shrink-0 ${externalPlayerAdBlock
-                          ? 'bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white border-blue-400'
-                          : 'bg-white hover:bg-gray-100 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 border-gray-300 dark:border-gray-600'
-                          }`}
-                        title={externalPlayerAdBlock ? '去广告已开启' : '去广告已关闭'}
+                        className='flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer border flex-shrink-0'
+                        title={externalPlayerAdBlock ? '外部链接去广告已开启' : '外部链接去广告已关闭'}
                       >
                         <svg
                           className='w-4 h-4 flex-shrink-0'
@@ -11169,7 +11231,7 @@ function PlayPageClient() {
                           )}
                         </svg>
                         <span className='whitespace-nowrap'>
-                          {externalPlayerAdBlock ? '去广告' : '去广告'}
+                          {externalPlayerAdBlock ? '外部去广告:开' : '外部去广告:关'}
                         </span>
                       </button>
 
@@ -11278,9 +11340,9 @@ function PlayPageClient() {
 
             {/* 选集和换源 - 在移动端始终显示，在 lg 及以上可折叠 */}
             <div
-              className={`relative z-10 h-[350px] lg:h-full md:overflow-hidden transition-all duration-300 ease-in-out ${isEpisodeSelectorCollapsed
-                ? 'md:col-span-1 lg:hidden lg:opacity-0 lg:scale-95'
-                : 'md:col-span-1 lg:opacity-100 lg:scale-100'
+              className={`relative z-10 h-[350px] lg:h-full lg:overflow-hidden transition-all duration-300 ease-in-out ${isEpisodeSelectorCollapsed
+                ? 'lg:col-span-1 lg:hidden lg:opacity-0 lg:scale-95'
+                : 'lg:col-span-1 lg:opacity-100 lg:scale-100'
                 }`}
             >
               <EpisodeSelector
@@ -11350,134 +11412,151 @@ function PlayPageClient() {
             <div className='grid grid-cols-1 md:grid-cols-5 lg:grid-cols-6 gap-4'>
               {/* 文字区 */}
               <div className='md:col-span-4 lg:col-span-5'>
-                <div className='p-6 flex flex-col min-h-0'>
-                  {/* 标题 */}
-                  <h1 className={`text-3xl font-bold mb-2 tracking-wide flex items-center flex-shrink-0 text-center md:text-left w-full flex-wrap gap-2 ${tmdbBackdrop ? 'text-white' : 'text-gray-900 dark:text-gray-100'}`}>
-                    <span className={doubanAka.length > 0 ? 'relative group cursor-help' : ''}>
-                      {videoTitle || '影片标题'}
-                      {/* aka 悬浮提示 */}
-                      {doubanAka.length > 0 && (
-                        <div className='absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-3 py-2 bg-gray-800 dark:bg-gray-900 text-white text-sm rounded-lg shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 ease-out whitespace-nowrap z-[100] pointer-events-none'>
-                          <div className='font-semibold text-xs text-gray-400 mb-1'>又名：</div>
-                          {doubanAka.map((name, index) => (
-                            <div key={index} className='text-sm'>
-                              {name}
-                            </div>
-                          ))}
-                          <div className='absolute top-full left-1/2 transform -translate-x-1/2 w-0 h-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-800 dark:border-t-gray-900'></div>
-                        </div>
+                <div className='p-3 md:p-6 flex flex-col min-h-0'>
+                  {/* 标题（移动端首屏已有标题与快捷操作栏，这里在桌面端显示完整大标题，移动端保留又名与评分） */}
+                  <div className={`mb-2 flex items-center flex-shrink-0 w-full flex-wrap gap-2 ${tmdbBackdrop ? 'text-white' : 'text-gray-900 dark:text-gray-100'}`}>
+                    <h2 className='hidden lg:inline-flex items-center text-3xl font-bold tracking-wide'>
+                      <span
+                        className={doubanAka.length > 0 ? 'relative group cursor-pointer' : ''}
+                        onClick={() => {
+                          if (doubanAka.length > 0) setShowAkaPopover((v) => !v);
+                        }}
+                      >
+                        {videoTitle || '影片标题'}
+                        {doubanAka.length > 0 && (
+                          <div
+                            className={`absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-3 py-2 bg-gray-800 dark:bg-gray-900 text-white text-sm rounded-lg shadow-xl transition-all duration-200 ease-out whitespace-nowrap z-[100] pointer-events-none ${
+                              showAkaPopover
+                                ? 'opacity-100 visible'
+                                : 'opacity-0 invisible group-hover:opacity-100 group-hover:visible'
+                            }`}
+                          >
+                            <div className='font-semibold text-xs text-gray-400 mb-1'>又名：</div>
+                            {doubanAka.map((name, index) => (
+                              <div key={index} className='text-sm'>
+                                {name}
+                              </div>
+                            ))}
+                            <div className='absolute top-full left-1/2 transform -translate-x-1/2 w-0 h-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-800 dark:border-t-gray-900'></div>
+                          </div>
+                        )}
+                      </span>
+                    </h2>
+                    {/* 桌面端操作按钮组（高对比度、>=40px 热区） */}
+                    <div className='hidden lg:inline-flex items-center gap-1.5'>
+                      <button
+                        type='button'
+                        aria-label={favorited ? '取消收藏' : '收藏'}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleFavorite();
+                        }}
+                        className={`inline-flex items-center justify-center min-w-[40px] min-h-[40px] rounded-lg transition-colors ${
+                          tmdbBackdrop
+                            ? 'hover:bg-white/15 text-white'
+                            : 'hover:bg-gray-200/70 dark:hover:bg-gray-800'
+                        }`}
+                      >
+                        <FavoriteIcon filled={favorited} onDark={Boolean(tmdbBackdrop)} />
+                      </button>
+                      {netdiskSearchEnabled && (
+                        <button
+                          type='button'
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openDrawer('pansou');
+                          }}
+                          className={`inline-flex items-center justify-center min-w-[40px] min-h-[40px] rounded-lg transition-colors ${
+                            tmdbBackdrop
+                              ? 'text-white hover:bg-white/15'
+                              : 'text-gray-700 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-gray-800'
+                          }`}
+                          title='搜索网盘资源'
+                          aria-label='搜索网盘资源'
+                        >
+                          <Cloud className='h-5 w-5' />
+                        </button>
                       )}
-                    </span>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleToggleFavorite();
-                      }}
-                      className='flex-shrink-0 hover:opacity-80 transition-opacity'
-                    >
-                      <FavoriteIcon filled={favorited} />
-                    </button>
-                    {/* 网盘搜索按钮 */}
-                    {netdiskSearchEnabled && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openDrawer('pansou');
-                        }}
-                        className='flex-shrink-0 hover:opacity-80 transition-opacity'
-                        title='搜索网盘资源'
-                      >
-                        <Cloud className='h-6 w-6 text-gray-700 dark:text-gray-300' />
-                      </button>
-                    )}
-                    {/* AI问片按钮 */}
-                    {aiEnabled && detail && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openDrawer('aiChat');
-                        }}
-                        className='flex-shrink-0 hover:opacity-80 transition-opacity'
-                        title='AI问片'
-                      >
-                        <Sparkles className='h-6 w-6 text-gray-700 dark:text-gray-300' />
-                      </button>
-                    )}
-                    {/* 详情按钮 */}
-                    {detail && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openDrawer('detail');
-                        }}
-                        className='flex-shrink-0 hover:opacity-80 transition-opacity px-2 py-1 text-base font-medium text-gray-700 dark:text-gray-300'
-                        title='详情'
-                      >
-                        详
-                      </button>
-                    )}
-                    {/* 纠错按钮 - 仅小雅源显示 */}
-                    {detail && detail.source === 'xiaoya' && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openDrawer('correct');
-                        }}
-                        className='flex-shrink-0 hover:opacity-80 transition-opacity'
-                        title='纠错'
-                      >
-                        <AlertCircle className='h-6 w-6 text-gray-700 dark:text-gray-300' />
-                      </button>
-                    )}
+                      {aiEnabled && detail && (
+                        <button
+                          type='button'
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openDrawer('aiChat');
+                          }}
+                          className={`inline-flex items-center justify-center min-w-[40px] min-h-[40px] rounded-lg transition-colors ${
+                            tmdbBackdrop
+                              ? 'text-white hover:bg-white/15'
+                              : 'text-gray-700 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-gray-800'
+                          }`}
+                          title='AI问片'
+                          aria-label='AI问片'
+                        >
+                          <Sparkles className='h-5 w-5' />
+                        </button>
+                      )}
+                      {detail && (
+                        <button
+                          type='button'
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openDrawer('detail');
+                          }}
+                          className={`inline-flex items-center justify-center min-w-[40px] min-h-[40px] px-2.5 rounded-lg text-sm font-medium transition-colors ${
+                            tmdbBackdrop
+                              ? 'text-white hover:bg-white/15'
+                              : 'text-gray-700 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-gray-800'
+                          }`}
+                          title='详情'
+                        >
+                          详
+                        </button>
+                      )}
+                      {detail && detail.source === 'xiaoya' && (
+                        <button
+                          type='button'
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openDrawer('correct');
+                          }}
+                          className={`inline-flex items-center justify-center min-w-[40px] min-h-[40px] rounded-lg transition-colors ${
+                            tmdbBackdrop
+                              ? 'text-white hover:bg-white/15'
+                              : 'text-gray-700 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-gray-800'
+                          }`}
+                          title='纠错'
+                          aria-label='纠错'
+                        >
+                          <AlertCircle className='h-5 w-5' />
+                        </button>
+                      )}
+                    </div>
                     {/* 豆瓣评分显示 */}
                     {doubanRating && doubanRating.value > 0 && (
-                      <div className='flex items-center gap-2 text-base font-normal'>
-                        {/* 星级显示 */}
+                      <div className='flex items-center gap-2 text-sm sm:text-base font-normal'>
                         <div className='flex items-center gap-1'>
                           {[1, 2, 3, 4, 5].map((star) => {
-                            const starValue = doubanRating.value / 2; // 转换为5星制
+                            const starValue = doubanRating.value / 2;
                             const isFullStar = star <= Math.floor(starValue);
                             const isHalfStar = !isFullStar && star <= Math.ceil(starValue) && starValue % 1 >= 0.25;
 
                             return (
-                              <div key={star} className='relative w-5 h-5'>
+                              <div key={star} className='relative w-4 h-4 sm:w-5 sm:h-5'>
                                 {isFullStar ? (
-                                  // 全星
-                                  <svg
-                                    className='w-5 h-5 text-yellow-400 fill-yellow-400'
-                                    viewBox='0 0 24 24'
-                                    xmlns='http://www.w3.org/2000/svg'
-                                  >
+                                  <svg className='w-full h-full text-yellow-400 fill-yellow-400' viewBox='0 0 24 24'>
                                     <path d='M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z' />
                                   </svg>
                                 ) : isHalfStar ? (
-                                  // 半星
                                   <>
-                                    {/* 空星背景 */}
-                                    <svg
-                                      className='absolute w-5 h-5 text-gray-300 dark:text-gray-600 fill-gray-300 dark:fill-gray-600'
-                                      viewBox='0 0 24 24'
-                                      xmlns='http://www.w3.org/2000/svg'
-                                    >
+                                    <svg className='absolute w-full h-full text-gray-300 dark:text-gray-600 fill-gray-300 dark:fill-gray-600' viewBox='0 0 24 24'>
                                       <path d='M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z' />
                                     </svg>
-                                    {/* 半星遮罩 */}
-                                    <svg
-                                      className='absolute w-5 h-5 text-yellow-400 fill-yellow-400'
-                                      viewBox='0 0 24 24'
-                                      xmlns='http://www.w3.org/2000/svg'
-                                      style={{ clipPath: 'inset(0 50% 0 0)' }}
-                                    >
+                                    <svg className='absolute w-full h-full text-yellow-400 fill-yellow-400' viewBox='0 0 24 24' style={{ clipPath: 'inset(0 50% 0 0)' }}>
                                       <path d='M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z' />
                                     </svg>
                                   </>
                                 ) : (
-                                  // 空星
-                                  <svg
-                                    className='w-5 h-5 text-gray-300 dark:text-gray-600 fill-gray-300 dark:fill-gray-600'
-                                    viewBox='0 0 24 24'
-                                    xmlns='http://www.w3.org/2000/svg'
-                                  >
+                                  <svg className='w-full h-full text-gray-300 dark:text-gray-600 fill-gray-300 dark:fill-gray-600' viewBox='0 0 24 24'>
                                     <path d='M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z' />
                                   </svg>
                                 )}
@@ -11485,63 +11564,106 @@ function PlayPageClient() {
                             );
                           })}
                         </div>
-                        {/* 评分数值 */}
                         <span className={`font-semibold ${tmdbBackdrop ? 'text-white' : 'text-gray-700 dark:text-gray-300'}`}>
                           {doubanRating.value.toFixed(1)}
                         </span>
-                        {/* 评分人数 */}
-                        <span className={`text-sm ${tmdbBackdrop ? 'text-white/80' : 'text-gray-500 dark:text-gray-400'}`}>
+                        <span className={`text-xs sm:text-sm ${tmdbBackdrop ? 'text-white/80' : 'text-gray-500 dark:text-gray-400'}`}>
                           ({doubanRating.count.toLocaleString()}人评价)
                         </span>
                       </div>
                     )}
-                  </h1>
+                  </div>
+
+                  {/* 移动端又名可点击展开 */}
+                  {doubanAka.length > 0 && (
+                    <div className='lg:hidden mb-2'>
+                      <button
+                        type='button'
+                        onClick={() => setShowAkaPopover((v) => !v)}
+                        className={`text-xs underline-offset-2 hover:underline ${
+                          tmdbBackdrop ? 'text-white/80' : 'text-gray-500 dark:text-gray-400'
+                        }`}
+                      >
+                        又名：{showAkaPopover ? doubanAka.join(' / ') : `${doubanAka[0]}${doubanAka.length > 1 ? ` 等 ${doubanAka.length} 个` : ''}`}
+                      </button>
+                    </div>
+                  )}
 
                   {/* 关键信息行 */}
-                  <div className={`flex flex-wrap items-center gap-3 text-base mb-4 opacity-80 flex-shrink-0 ${tmdbBackdrop ? 'text-white' : ''}`}>
+                  <div className={`flex flex-wrap items-center gap-2.5 sm:gap-3 text-sm sm:text-base mb-3 sm:mb-4 opacity-90 flex-shrink-0 ${tmdbBackdrop ? 'text-white' : ''}`}>
                     {detail?.class && (
-                      <span className='text-green-600 font-semibold'>
+                      <span className='text-green-600 dark:text-green-400 font-semibold'>
                         {detail.class}
                       </span>
                     )}
-                    {/* 优先使用 doubanYear，如果没有则使用 detail.year 或 videoYear */}
                     {(doubanYear || netdiskTMDBMeta?.year || detail?.year || videoYear) && (
                       <span>{doubanYear || netdiskTMDBMeta?.year || detail?.year || videoYear}</span>
                     )}
                     {detail?.source_name && (
-                      <span
-                        className={`relative group cursor-pointer border px-2 py-[1px] rounded ${detail.source === 'xiaoya' ? 'border-blue-500' : isNetdiskSource(detail.source) ? 'border-purple-500' : detail.source === 'openlist' || detail.source === 'emby' || detail.source?.startsWith('emby_') ? 'border-yellow-500' : isTVBoxBridgeSource(detail.source) ? 'border-cyan-500' : 'border-gray-500/60'
+                      <button
+                        type='button'
+                        className={`relative group cursor-pointer border px-2 py-0.5 rounded text-sm ${detail.source === 'xiaoya' ? 'border-blue-500' : isNetdiskSource(detail.source) ? 'border-purple-500' : detail.source === 'openlist' || detail.source === 'emby' || detail.source?.startsWith('emby_') ? 'border-yellow-500' : isTVBoxBridgeSource(detail.source) ? 'border-cyan-500' : 'border-gray-500/60'
                           }`}
-                        onClick={() => fetchCurrentSourceVideoInfo(true)}
+                        onClick={() => {
+                          setShowSourceQualityPopover((prev) => !prev);
+                          void fetchCurrentSourceVideoInfo(true);
+                        }}
                       >
                         {detail.source_name}
-                        {/* 视频信息悬浮提示 */}
+                        {/* 视频信息提示：桌面 hover + 移动端点击可见 */}
                         {currentSourceVideoInfo && (
-                          <div className='absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-3 py-2 bg-gray-800 dark:bg-gray-900 text-white text-sm rounded-lg shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 ease-out whitespace-nowrap z-[100] pointer-events-none'>
-                            <div className='text-sm'>
-                              <div>分辨率: {currentSourceVideoInfo.quality}</div>
-                              <div>码率: {currentSourceVideoInfo.bitrate}</div>
-                            </div>
+                          <div
+                            className={`absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-3 py-2 bg-gray-800 dark:bg-gray-900 text-white text-xs sm:text-sm rounded-lg shadow-xl transition-all duration-200 ease-out whitespace-nowrap z-[100] pointer-events-none ${
+                              showSourceQualityPopover
+                                ? 'opacity-100 visible'
+                                : 'opacity-0 invisible group-hover:opacity-100 group-hover:visible'
+                            }`}
+                          >
+                            <div>分辨率: {currentSourceVideoInfo.quality}</div>
+                            <div>码率: {currentSourceVideoInfo.bitrate}</div>
                             <div className='absolute top-full left-1/2 transform -translate-x-1/2 w-0 h-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-800 dark:border-t-gray-900'></div>
                           </div>
                         )}
-                      </span>
+                      </button>
                     )}
                     {detail?.type_name && <span>{detail.type_name}</span>}
+                    {showSourceQualityPopover && currentSourceVideoInfo && (
+                      <span className={`lg:hidden text-xs ${tmdbBackdrop ? 'text-white/80' : 'text-gray-500 dark:text-gray-400'}`}>
+                        {currentSourceVideoInfo.quality} · {currentSourceVideoInfo.bitrate}
+                      </span>
+                    )}
                   </div>
-                  {/* 剧情简介 */}
+                  {/* 剧情简介（移动端长文案支持折叠/展开） */}
                   {(doubanCardSubtitle || netdiskTMDBMeta?.desc || correctedDesc || detail?.desc) && (
-                    <div
-                      className={`mt-0 text-base leading-relaxed opacity-90 overflow-y-auto pr-2 flex-1 min-h-0 scrollbar-hide ${tmdbBackdrop ? 'text-white' : ''}`}
-                      style={{ whiteSpace: 'pre-line' }}
-                    >
-                      {/* card_subtitle 在前，desc 在后 */}
-                      {doubanCardSubtitle && (
-                        <div className='mb-3 pb-3 border-b border-gray-300 dark:border-gray-700'>
-                          {doubanCardSubtitle}
-                        </div>
-                      )}
-                      {netdiskTMDBMeta?.desc || correctedDesc || detail?.desc}
+                    <div className='flex flex-col flex-1 min-h-0'>
+                      <div
+                        className={`mt-0 text-sm sm:text-base leading-relaxed opacity-90 overflow-y-auto pr-2 flex-1 min-h-0 scrollbar-hide break-words ${
+                          !descExpanded ? 'line-clamp-4 sm:line-clamp-none' : ''
+                        } ${tmdbBackdrop ? 'text-white' : ''}`}
+                        style={{ whiteSpace: 'pre-line' }}
+                      >
+                        {doubanCardSubtitle && (
+                          <div className='mb-3 pb-3 border-b border-gray-300 dark:border-gray-700'>
+                            {doubanCardSubtitle}
+                          </div>
+                        )}
+                        {netdiskTMDBMeta?.desc || correctedDesc || detail?.desc}
+                      </div>
+                      <button
+                        type='button'
+                        onClick={() => setDescExpanded((v) => !v)}
+                        className='sm:hidden self-start mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-green-600 dark:text-green-400 min-h-[32px]'
+                      >
+                        {descExpanded ? (
+                          <>
+                            收起简介 <ChevronUp className='h-3.5 w-3.5' />
+                          </>
+                        ) : (
+                          <>
+                            展开完整简介 <ChevronDown className='h-3.5 w-3.5' />
+                          </>
+                        )}
+                      </button>
                     </div>
                   )}
                 </div>
@@ -11607,46 +11729,64 @@ function PlayPageClient() {
               videoTitle={videoTitle}
             />
 
-            {/* 豆瓣评论区域 */}
+            {/* 豆瓣评论区域（支持折叠/展开） */}
             {videoDoubanId !== 0 && enableComments && (
               <div className='mt-6 -mx-3 md:mx-0 md:px-4'>
                 <div className='bg-white/50 dark:bg-gray-800/50 backdrop-blur-sm rounded-xl border border-gray-200/50 dark:border-gray-700/50 overflow-hidden'>
-                  {/* 标题 */}
-                  <div className='px-3 md:px-6 py-4 border-b border-gray-200 dark:border-gray-700'>
+                  <button
+                    type='button'
+                    onClick={() => setDoubanCommentsOpen((v) => !v)}
+                    aria-expanded={doubanCommentsOpen}
+                    className='w-full flex items-center justify-between px-3 md:px-6 py-4 border-b border-gray-200 dark:border-gray-700 text-left'
+                  >
                     <h3 className='text-lg font-semibold text-gray-900 dark:text-white flex items-center gap-2'>
                       <svg className='w-5 h-5' fill='currentColor' viewBox='0 0 24 24'>
                         <path d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z' />
                       </svg>
                       豆瓣评论
                     </h3>
-                  </div>
+                    <span className='inline-flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400'>
+                      {doubanCommentsOpen ? '收起' : '展开'}
+                      {doubanCommentsOpen ? <ChevronUp className='h-4 w-4' /> : <ChevronDown className='h-4 w-4' />}
+                    </span>
+                  </button>
 
-                  {/* 评论内容 */}
-                  <div className='p-3 md:p-6'>
-                    <DoubanComments doubanId={videoDoubanId} />
-                  </div>
+                  {doubanCommentsOpen && (
+                    <div className='p-3 md:p-6'>
+                      <DoubanComments doubanId={videoDoubanId} />
+                    </div>
+                  )}
                 </div>
               </div>
             )}
 
-            {/* AI评论区域 */}
+            {/* AI评论区域（支持折叠/展开） */}
             {videoTitle && enableAIComments && (
               <div className='mt-6 -mx-3 md:mx-0 md:px-4'>
                 <div className='bg-white/50 dark:bg-gray-800/50 backdrop-blur-sm rounded-xl border border-blue-200/50 dark:border-blue-700/50 overflow-hidden'>
-                  {/* 标题 */}
-                  <div className='px-3 md:px-6 py-4 border-b border-blue-200 dark:border-blue-700'>
+                  <button
+                    type='button'
+                    onClick={() => setAiCommentsOpen((v) => !v)}
+                    aria-expanded={aiCommentsOpen}
+                    className='w-full flex items-center justify-between px-3 md:px-6 py-4 border-b border-blue-200 dark:border-blue-700 text-left'
+                  >
                     <h3 className='text-lg font-semibold text-gray-900 dark:text-white flex items-center gap-2'>
                       <svg className='w-5 h-5 text-blue-600 dark:text-blue-400' fill='currentColor' viewBox='0 0 24 24'>
                         <path d='M13 10V3L4 14h7v7l9-11h-7z' />
                       </svg>
                       AI生成评论
                     </h3>
-                  </div>
+                    <span className='inline-flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400'>
+                      {aiCommentsOpen ? '收起' : '展开'}
+                      {aiCommentsOpen ? <ChevronUp className='h-4 w-4' /> : <ChevronDown className='h-4 w-4' />}
+                    </span>
+                  </button>
 
-                  {/* 评论内容 */}
-                  <div className='p-3 md:p-6'>
-                    <AIComments movieName={videoTitle} />
-                  </div>
+                  {aiCommentsOpen && (
+                    <div className='p-3 md:p-6'>
+                      <AIComments movieName={videoTitle} />
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -11809,13 +11949,15 @@ function PlayPageClient() {
               onClick={(e) => e.stopPropagation()}
             >
               {/* 弹窗头部 */}
-              <div className='sticky top-0 z-10 flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900'>
-                <h2 className='text-xl font-bold text-gray-900 dark:text-gray-100'>
+              <div className='sticky top-0 z-10 flex items-center justify-between gap-2 p-4 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900'>
+                <h2 className='min-w-0 flex-1 truncate text-base sm:text-xl font-bold text-gray-900 dark:text-gray-100'>
                   搜索网盘资源: {detail?.title || ''}
                 </h2>
                 <button
+                  type='button'
+                  aria-label='关闭'
                   onClick={() => setShowPansouDialog(false)}
-                  className='p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors'
+                  className='flex-shrink-0 p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors'
                 >
                   <X className='h-5 w-5 text-gray-600 dark:text-gray-400' />
                 </button>
@@ -11928,6 +12070,105 @@ function PlayPageClient() {
           drawerWidth='w-[400px]'
         />
       )}
+      {/* 回到播放器悬浮按钮（长页面刷评论/推荐后快速返回） */}
+      {showBackToPlayer && !isWebFullscreen && !isImmersiveFullscreenState && !isNativeFullscreen && (
+        <button
+          type='button'
+          aria-label='回到播放器'
+          title='回到播放器'
+          onClick={() => {
+            window.scrollTo?.({ top: 0, behavior: 'smooth' });
+            if (document.body.scrollTop > 0) {
+              document.body.scrollTo?.({ top: 0, behavior: 'smooth' });
+            }
+          }}
+          className='fixed right-4 z-30 flex h-11 w-11 items-center justify-center rounded-full border border-[var(--app-border)] bg-[var(--app-surface)]/92 text-[var(--app-text)] shadow-lg backdrop-blur-md transition-transform hover:scale-105'
+          style={{ bottom: 'calc(76px + env(safe-area-inset-bottom))' }}
+        >
+          <ArrowUp className='h-5 w-5' />
+        </button>
+      )}
+
+      {/* 受控移动端设置抽屉（快捷快进 / 快进倒退 / 跳过片头片尾 / 弹幕设置 / 外部播放） */}
+      <SecondsSettingSheet
+        isOpen={showQuickForwardSheet}
+        onClose={() => setShowQuickForwardSheet(false)}
+        title='快捷快进设置'
+        description='设置点击播放器底部快捷快进键或按 P 键时向前跳转的时间'
+        label='快进时长（秒）'
+        value={quickForwardSeconds}
+        presets={[15, 30, 60, 85, 90, 120]}
+        onSave={(seconds) => {
+          setQuickForwardSeconds(seconds);
+          quickForwardSecondsRef.current = seconds;
+          localStorage.setItem(QUICK_FORWARD_STORAGE_KEY, String(seconds));
+          if (artPlayerRef.current) {
+            artPlayerRef.current.notice.show = `快捷快进已设置为${formatQuickForwardDuration(seconds)}`;
+          }
+        }}
+      />
+
+      <SecondsSettingSheet
+        isOpen={showSeekStepSheet}
+        onClose={() => setShowSeekStepSheet(false)}
+        title='快进/倒退时间'
+        description='设置左右方向键与双击画面两侧快进 / 快退的时间'
+        label='单次跳转时长（秒）'
+        value={seekStepSeconds}
+        presets={[5, 10, 15, 20, 30, 60]}
+        onSave={(seconds) => {
+          setSeekStepSeconds(seconds);
+          seekStepSecondsRef.current = seconds;
+          localStorage.setItem(SEEK_STEP_STORAGE_KEY, String(seconds));
+          if (artPlayerRef.current) {
+            artPlayerRef.current.notice.show = `快进/倒退时间已设为${formatQuickForwardDuration(seconds)}`;
+          }
+        }}
+      />
+
+      <SkipConfigSheet
+        isOpen={showSkipConfigSheet}
+        onClose={() => setShowSkipConfigSheet(false)}
+        introTime={skipConfig.intro_time}
+        outroTime={skipConfig.outro_time}
+        getCurrentTime={() => artPlayerRef.current?.currentTime || 0}
+        getDuration={() => artPlayerRef.current?.duration || 0}
+        onSave={(introSeconds, outroSeconds) => {
+          handleSkipConfigChange({
+            ...skipConfigRef.current,
+            intro_time: introSeconds,
+            outro_time: outroSeconds > 0 ? -outroSeconds : 0,
+          });
+        }}
+        onClear={() => {
+          handleSkipConfigChange({
+            enable: false,
+            intro_time: 0,
+            outro_time: 0,
+          });
+        }}
+      />
+
+      <DanmakuSettingsSheet
+        isOpen={showDanmakuSettingsSheet}
+        onClose={() => setShowDanmakuSettingsSheet(false)}
+        visible={danmakuVisibleState}
+        onToggleVisible={toggleDanmakuVisibleFromSheet}
+        settings={danmakuSettings}
+        onChangeSettings={applyDanmakuSettingsFromSheet}
+        onOpenFilter={() => setShowDanmakuFilterSettings(true)}
+        heatmapEnabled={danmakuHeatmapEnabled}
+        heatmapAvailable={!danmakuHeatmapDisabled}
+        onToggleHeatmap={toggleDanmakuHeatmapFromSheet}
+      />
+
+      <ExternalPlayersSheet
+        isOpen={showExternalPlayersSheet}
+        onClose={() => setShowExternalPlayersSheet(false)}
+        players={mobileExternalPlayers}
+        externalAdBlock={externalPlayerAdBlock}
+        onToggleExternalAdBlock={toggleToolbarAdBlock}
+      />
     </PageLayout>
   );
 }
@@ -11975,11 +12216,17 @@ const applyCorrectionsToSources = (sources: SearchResult[]): SearchResult[] => {
 };
 
 // FavoriteIcon 组件
-const FavoriteIcon = ({ filled }: { filled: boolean }) => {
+const FavoriteIcon = ({
+  filled,
+  onDark = false,
+}: {
+  filled: boolean;
+  onDark?: boolean;
+}) => {
   if (filled) {
     return (
       <svg
-        className='h-7 w-7'
+        className='h-6 w-6'
         viewBox='0 0 24 24'
         xmlns='http://www.w3.org/2000/svg'
       >
@@ -11995,7 +12242,11 @@ const FavoriteIcon = ({ filled }: { filled: boolean }) => {
     );
   }
   return (
-    <Heart className='h-7 w-7 stroke-[1] text-gray-600 dark:text-gray-300' />
+    <Heart
+      className={`h-6 w-6 stroke-[1.5] ${
+        onDark ? 'text-white' : 'text-gray-600 dark:text-gray-300'
+      }`}
+    />
   );
 };
 

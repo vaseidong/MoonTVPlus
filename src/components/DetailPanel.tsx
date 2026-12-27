@@ -1658,7 +1658,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
         </div>
 
         {/* 内容区域 */}
-        <div className='overflow-y-auto max-h-[calc(90vh-4rem)]'>
+        <div className='flex-1 min-h-0 overflow-y-auto overscroll-contain'>
           {loading && (
             <div className='flex items-center justify-center py-20'>
               <div className='animate-spin rounded-full h-12 w-12 border-b-2 border-green-500'></div>
@@ -1719,13 +1719,13 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
           )}
 
           {!loading && !error && detailData && (
-            <div className='p-6'>
+            <div className='p-4 sm:p-6'>
               {/* 海报和基本信息 */}
-              <div className='flex gap-6 mb-6'>
+              <div className='flex gap-4 sm:gap-6 mb-5 sm:mb-6'>
                 {detailData.poster && (
-                  <div className='flex flex-col items-start gap-3 flex-shrink-0'>
+                  <div className='flex flex-col items-start gap-2.5 flex-shrink-0'>
                     <div
-                      className='relative w-32 h-48 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 cursor-pointer hover:opacity-90 transition-opacity'
+                      className='relative w-24 h-36 sm:w-32 sm:h-48 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 cursor-pointer hover:opacity-90 transition-opacity'
                       onClick={() => handleImageClick(detailData.poster!)}
                     >
                       <ProxyImage
@@ -1739,7 +1739,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
                   </div>
                 )}
                 <div className='flex-1 min-w-0'>
-                  <h3 className='text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2'>
+                  <h3 className='text-xl sm:text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2 break-words'>
                     {detailData.title}
                   </h3>
                   {detailData.originalTitle &&
@@ -2214,7 +2214,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
 
       {/* 详情面板 - 居中模式 */}
       <div
-        className='relative w-full max-w-2xl max-h-[90vh] bg-panel text-ink rounded-2xl shadow-2xl overflow-hidden transition-all duration-200 ease-out'
+        className='relative flex flex-col w-full max-w-2xl max-h-[90dvh] bg-panel text-ink rounded-2xl shadow-2xl overflow-hidden transition-all duration-200 ease-out'
         style={{
           willChange: 'transform, opacity',
           backfaceVisibility: 'hidden',
@@ -2225,7 +2225,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
         }}
       >
         {/* 头部 */}
-        <div className='flex items-center justify-between p-4 border-b border-gray-100 dark:border-gray-800 sticky top-0 bg-panel text-ink z-10'>
+        <div className='flex flex-shrink-0 items-center justify-between p-4 border-b border-gray-100 dark:border-gray-800 bg-panel text-ink z-10'>
           <h2 className='text-xl font-semibold text-gray-900 dark:text-gray-100'>
             详情
           </h2>
@@ -2270,7 +2270,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
         </div>
 
         {/* 内容区域 */}
-        <div className='overflow-y-auto max-h-[calc(90vh-4rem)]'>
+        <div className='flex-1 min-h-0 overflow-y-auto overscroll-contain'>
           {loading && (
             <div className='flex items-center justify-center py-20'>
               <div className='animate-spin rounded-full h-12 w-12 border-b-2 border-green-500'></div>
@@ -2328,13 +2328,13 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
           )}
 
           {!loading && !error && detailData && (
-            <div className='p-6'>
+            <div className='p-4 sm:p-6'>
               {/* 海报和基本信息 */}
-              <div className='flex gap-6 mb-6'>
+              <div className='flex gap-4 sm:gap-6 mb-5 sm:mb-6'>
                 {detailData.poster && (
-                  <div className='flex flex-col items-start gap-3 flex-shrink-0'>
+                  <div className='flex flex-col items-start gap-2.5 flex-shrink-0'>
                     <div
-                      className='relative w-32 h-48 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 cursor-pointer hover:opacity-90 transition-opacity'
+                      className='relative w-24 h-36 sm:w-32 sm:h-48 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-800 cursor-pointer hover:opacity-90 transition-opacity'
                       onClick={() => handleImageClick(detailData.poster!)}
                     >
                       <ProxyImage
@@ -2348,7 +2348,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
                   </div>
                 )}
                 <div className='flex-1 min-w-0'>
-                  <h3 className='text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2'>
+                  <h3 className='text-xl sm:text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2 break-words'>
                     {detailData.title}
                   </h3>
                   {detailData.originalTitle &&

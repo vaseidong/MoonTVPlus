@@ -500,3 +500,59 @@ test('controls, lock, live, invalid duration, open menus, secondary button and d
   expect(videoDblClick).toHaveBeenCalledTimes(1);
   expect(art.currentTime).toBe(50);
 });
+
+test('verticalSwipeOnlyFullscreen leaves inline vertical swipes to page scroll and enables them in fullscreen', () => {
+  const { art, touch } = setup(
+    { fullscreen: false, fullscreenWeb: false },
+    { verticalSwipeOnlyFullscreen: true }
+  );
+
+  touch('touchstart', 80, 150);
+  expect(touch('touchmove', 80, 100).defaultPrevented).toBe(false);
+  expect(art.notice.show).toBeUndefined();
+  touch('touchend');
+
+  art.fullscreenWeb = true;
+  touch('touchstart', 80, 150);
+  expect(touch('touchmove', 80, 100).defaultPrevented).toBe(true);
+  expect(art.notice.show).toBe('亮度 125%');
+});
+
+test('horizontalSeek previews without seeking mid-drag and commits a single seek on touchend', () => {
+  const { art, player, touch, seek } = setup(
+    { currentTime: 100, duration: 7200 },
+    { horizontalSeek: true }
+  );
+
+  touch('touchstart', 100, 120);
+  // 拖动 40px（屏幕宽 400px -> 10% -> +18s），拖动中不改变 currentTime
+  expect(touch('touchmove', 140, 122).defaultPrevented).toBe(true);
+  expect(art.currentTime).toBe(100);
+  expect(seek).not.toHaveBeenCalled();
+  expect(player.querySelector('.mtv-gesture-seek')?.textContent).toContain('+18秒');
+
+  touch('touchend');
+  expect(art.currentTime).toBe(118);
+});
+
+test('longPressSpeed activates 2x after 400ms with HUD and restores original rate on touchend or touchcancel', () => {
+  jest.useFakeTimers();
+  const { art, player, video, touch } = setup(
+    { playbackRate: 1.25 },
+    { longPressSpeed: { enabled: true, delayMs: 400, rate: 2 } }
+  );
+  Object.defineProperty(video, 'paused', { value: false, configurable: true });
+
+  touch('touchstart', 200, 120);
+  jest.advanceTimersByTime(399);
+  expect(art.playbackRate).toBe(1.25);
+
+  jest.advanceTimersByTime(1);
+  expect(art.playbackRate).toBe(2);
+  expect(player.dataset.mtvTempRate).toBe('1');
+  expect(player.querySelector('.mtv-gesture-speed')?.textContent).toContain('2.0x');
+
+  touch('touchcancel');
+  expect(art.playbackRate).toBe(1.25);
+  expect(player.dataset.mtvTempRate).toBeUndefined();
+});

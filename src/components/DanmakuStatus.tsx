@@ -4,19 +4,27 @@ import { type ReactNode, useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 // 普通模式保留整页弹窗；全屏时让列表随播放器一起旋转、滚动。
-export function DanmakuSourceOverlay({ target, children }: {
+export function DanmakuSourceOverlay({
+  target,
+  onDismiss,
+  children,
+}: {
   target: HTMLElement | null;
+  onDismiss?: () => void;
   children: ReactNode;
 }) {
   const [host, setHost] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (!target) return;
     const wrap = target.parentElement?.parentElement;
-    const sync = () => setHost(
-      target.matches('.art-fullscreen-web, .art-fullscreen') ||
-      target.closest('.ios-pwa-immersive') || document.fullscreenElement === target
-        ? target : null
-    );
+    const sync = () =>
+      setHost(
+        target.matches('.art-fullscreen-web, .art-fullscreen') ||
+          target.closest('.ios-pwa-immersive') ||
+          document.fullscreenElement === target
+          ? target
+          : null
+      );
     sync();
     const observer = new MutationObserver(sync);
     const options = { attributes: true, attributeFilter: ['class'] };
@@ -31,15 +39,63 @@ export function DanmakuSourceOverlay({ target, children }: {
   const inside = host !== null && host === target;
   const dialog = (
     <div
-      role='dialog' aria-modal='true' aria-label='选择弹幕源'
+      role='dialog'
+      aria-modal='true'
+      aria-label='选择弹幕源'
       className={`${inside ? 'absolute' : 'fixed'} inset-0 z-[1000] flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm`}
       style={{ lineHeight: 'normal', whiteSpace: 'normal' }}
-      onClick={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (event.target === event.currentTarget) {
+          onDismiss?.();
+        }
+      }}
     >
       {children}
     </div>
   );
   return inside ? createPortal(dialog, host) : dialog;
+}
+
+// 通用全屏浮层传送器：全屏（原生/网页/iOS PWA）时挂到播放器宿主内，否则留在原地。
+export function PlayerFullscreenOverlay({
+  target,
+  children,
+}: {
+  target: HTMLElement | null;
+  children: ReactNode;
+}) {
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!target) {
+      setHost(null);
+      return;
+    }
+    const wrap = target.parentElement?.parentElement;
+    const sync = () =>
+      setHost(
+        target.matches('.art-fullscreen-web, .art-fullscreen') ||
+          target.closest('.ios-pwa-immersive') ||
+          document.fullscreenElement === target
+          ? target
+          : null
+      );
+    sync();
+    const observer = new MutationObserver(sync);
+    const options = { attributes: true, attributeFilter: ['class'] };
+    observer.observe(target, options);
+    if (wrap) observer.observe(wrap, options);
+    document.addEventListener('fullscreenchange', sync);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('fullscreenchange', sync);
+    };
+  }, [target]);
+
+  if (host && host === target) {
+    return createPortal(children, host);
+  }
+  return <>{children}</>;
 }
 
 const messages = {

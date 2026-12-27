@@ -263,7 +263,7 @@ export default function AIComments({ movieName, movieInfo }: AICommentsProps) {
             </div>
 
             {/* 评论内容 */}
-            <div className='text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap'>
+            <div className='text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]'>
               {comment.content}
             </div>
           </div>

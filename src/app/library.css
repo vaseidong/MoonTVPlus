@@ -245,8 +245,8 @@ html[data-sidebar-collapsed] { --rail-width: 4rem; }
 }
 /* author: yangxingdong — 统一播放工具栏，保留第三方应用标识。 */
 .library-player-tools.app-panel button {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 40px;
+  min-height: 40px;
   background: var(--app-surface-soft);
   color: var(--app-text);
   border-color: transparent;

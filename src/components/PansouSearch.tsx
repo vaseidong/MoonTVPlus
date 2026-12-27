@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { PansouLink, PansouSearchResult } from '@/lib/pansou.client';
 
@@ -918,9 +919,9 @@ export default function PansouSearch({
                     )}
 
                     {/* 链接和密码 */}
-                    <div className='flex items-center gap-2 mb-2'>
+                    <div className='flex flex-col sm:flex-row sm:items-center gap-2 mb-2'>
                       <div className='flex-1 min-w-0'>
-                        <div className='text-xs text-gray-600 dark:text-gray-400 truncate'>
+                        <div className='text-xs text-gray-600 dark:text-gray-400 break-all sm:truncate'>
                           {link.url}
                         </div>
                         {link.password && (
@@ -934,7 +935,7 @@ export default function PansouSearch({
                       </div>
 
                       {/* 操作按钮 */}
-                      <div className='flex items-center gap-1 flex-shrink-0'>
+                      <div className='flex flex-wrap items-center gap-1.5 flex-shrink-0'>
                         {(() => {
                           const checkResult = getCheckResultForUrl(
                             cloudType,
@@ -1145,69 +1146,79 @@ export default function PansouSearch({
   return (
     <>
       <div className='space-y-6'>{renderBody()}</div>
-      {showNameDialog && (
-        <div className='fixed inset-0 z-[1000] flex items-center justify-center bg-black/50'>
-          <div className='bg-white dark:bg-gray-800 rounded-lg p-6 max-w-md w-full mx-4 shadow-xl'>
-            <h3 className='text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4'>
-              设置资源名称
-            </h3>
-            <input
-              type='text'
-              value={customName}
-              onChange={(e) => setCustomName(e.target.value)}
-              placeholder='请输入资源名称'
-              className='w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500'
-              autoFocus
-            />
-            <label className='mt-4 block text-sm font-medium text-gray-700 dark:text-gray-300'>
-              下载方式
-            </label>
-            <select
-              value={downloadTool}
-              onChange={(e) => setDownloadTool(e.target.value as DownloadTool)}
-              className='mt-1 w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500'
-            >
-              {downloadToolOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-            <OpenListSourceSelect
-              value={downloadSource}
-              onChange={setDownloadSource}
-            />
-            <label className='mt-4 block text-sm font-medium text-gray-700 dark:text-gray-300'>
-              覆盖路径
-            </label>
-            <input
-              type='text'
-              value={downloadPath}
-              onChange={(e) => setDownloadPath(e.target.value)}
-              placeholder='留空使用离线下载目录'
-              className='mt-1 w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500'
-            />
-            <p className='mt-1 text-xs text-gray-500 dark:text-gray-400'>
-              可选；最终保存到「该目录/资源名称」
-            </p>
-            <div className='mt-4 flex gap-2 justify-end'>
-              <button
-                onClick={handleCloseDownloadDialog}
-                className='px-4 py-2 rounded-lg bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600 transition-colors'
+      {showNameDialog &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className='fixed inset-0 z-[10010] flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs'
+            onClick={(e) => {
+              if (e.target === e.currentTarget) handleCloseDownloadDialog();
+            }}
+          >
+            <div className='bg-white dark:bg-gray-800 rounded-xl p-5 sm:p-6 max-w-md w-full max-h-[85dvh] overflow-y-auto overscroll-contain shadow-xl'>
+              <h3 className='text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4'>
+                设置资源名称
+              </h3>
+              <input
+                type='text'
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+                placeholder='请输入资源名称'
+                className='w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500'
+                autoFocus
+              />
+              <label className='mt-4 block text-sm font-medium text-gray-700 dark:text-gray-300'>
+                下载方式
+              </label>
+              <select
+                value={downloadTool}
+                onChange={(e) => setDownloadTool(e.target.value as DownloadTool)}
+                className='mt-1 w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500'
               >
-                取消
-              </button>
-              <button
-                onClick={handleConfirmDownload}
-                disabled={!customName.trim()}
-                className='px-4 py-2 rounded-lg bg-green-600 text-white hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors'
-              >
-                确定
-              </button>
+                {downloadToolOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <OpenListSourceSelect
+                value={downloadSource}
+                onChange={setDownloadSource}
+              />
+              <label className='mt-4 block text-sm font-medium text-gray-700 dark:text-gray-300'>
+                覆盖路径
+              </label>
+              <input
+                type='text'
+                value={downloadPath}
+                onChange={(e) => setDownloadPath(e.target.value)}
+                placeholder='留空使用离线下载目录'
+                className='mt-1 w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500'
+              />
+              <p className='mt-1 text-xs text-gray-500 dark:text-gray-400'>
+                可选；最终保存到「该目录/资源名称」
+              </p>
+              <div className='mt-4 flex gap-2 justify-end'>
+                <button
+                  type='button'
+                  onClick={handleCloseDownloadDialog}
+                  className='px-4 py-2 rounded-lg bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600 transition-colors'
+                >
+                  取消
+                </button>
+                <button
+                  type='button'
+                  onClick={handleConfirmDownload}
+                  disabled={!customName.trim()}
+                  className='px-4 py-2 rounded-lg bg-green-600 text-white hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors'
+                >
+                  确定
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
       {toast && <Toast {...toast} />}
     </>
   );

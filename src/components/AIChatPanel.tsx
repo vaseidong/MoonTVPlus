@@ -906,7 +906,7 @@ export default function AIChatPanel({
         </div>
 
         {/* 消息列表 */}
-        <div className='flex-1 overflow-y-auto p-4'>
+        <div className='flex-1 min-h-0 overflow-y-auto overscroll-contain p-4'>
           <div className='space-y-4'>
             {messages.map((message, index) => (
               <div
@@ -914,7 +914,7 @@ export default function AIChatPanel({
                 className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
-                  className={`flex gap-3 ${
+                  className={`flex min-w-0 gap-3 ${
                     message.role === 'user'
                       ? 'max-w-[80%] flex-row-reverse'
                       : 'w-full'
@@ -939,7 +939,7 @@ export default function AIChatPanel({
 
                   {/* 消息内容 */}
                   <div
-                    className={`rounded-2xl px-4 py-2 ${
+                    className={`min-w-0 overflow-hidden rounded-2xl px-4 py-2 ${
                       message.role === 'user'
                         ? 'bg-blue-500 text-white'
                         : 'flex-1 bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white'
@@ -950,7 +950,7 @@ export default function AIChatPanel({
                         {message.content}
                       </p>
                     ) : (
-                      <div className='w-full'>
+                      <div className='w-full min-w-0 break-words'>
                         {/* 历史消息中已固化的工具调用：持续显示 */}
                         {message.toolCalls && message.toolCalls.length > 0 && (
                           <div className='mb-2'>
@@ -1004,7 +1004,10 @@ export default function AIChatPanel({
         </div>
 
         {/* 输入区域 */}
-        <div className='border-t border-gray-200 p-4 dark:border-gray-700'>
+        <div
+          className='flex-shrink-0 border-t border-gray-200 px-4 pt-3 sm:p-4 dark:border-gray-700'
+          style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+        >
           <div className='flex gap-2'>
             <button
               onClick={handleClearContext}
@@ -1094,9 +1097,9 @@ export default function AIChatPanel({
       </div>
     </div>
   ) : (
-    // 原有的居中弹窗模式
+    // 移动端全屏贴合动态视口（避免软键盘遮挡输入框），桌面端居中弹窗
     <div
-      className={`fixed inset-0 z-[1002] flex items-center justify-center bg-black/50 backdrop-blur-sm overflow-hidden transition-opacity duration-200 ${
+      className={`fixed inset-0 z-[10000] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm overflow-hidden transition-opacity duration-200 ${
         isOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
       }`}
       onClick={(e) => {
@@ -1106,9 +1109,12 @@ export default function AIChatPanel({
         }
       }}
     >
-      <div className='relative mx-4 my-auto flex h-[85vh] sm:h-[80vh] max-h-[90vh] sm:max-h-[600px] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl dark:bg-gray-900'>
+      <div className='relative sm:mx-4 flex h-[100dvh] sm:h-[80vh] sm:max-h-[600px] w-full max-w-3xl flex-col rounded-none sm:rounded-2xl bg-white shadow-2xl dark:bg-gray-900 overflow-hidden'>
         {/* 头部 */}
-        <div className='flex items-center justify-between border-b border-gray-200 p-4 dark:border-gray-700'>
+        <div
+          className='flex flex-shrink-0 items-center justify-between border-b border-gray-200 px-4 pb-3 sm:py-4 dark:border-gray-700'
+          style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+        >
           <div className='flex items-center gap-3 min-w-0 flex-1'>
             <div className='flex h-10 w-10 items-center justify-center rounded-full bg-purple-500 flex-shrink-0'>
               <Sparkles size={20} className='text-white' />
@@ -1134,7 +1140,7 @@ export default function AIChatPanel({
         </div>
 
         {/* 消息列表 */}
-        <div className='flex-1 overflow-y-auto p-4'>
+        <div className='flex-1 min-h-0 overflow-y-auto overscroll-contain p-4'>
           <div className='space-y-4'>
             {messages.map((message, index) => (
               <div
@@ -1142,7 +1148,7 @@ export default function AIChatPanel({
                 className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
-                  className={`flex gap-3 ${
+                  className={`flex min-w-0 gap-3 ${
                     message.role === 'user'
                       ? 'max-w-[80%] flex-row-reverse'
                       : 'w-full'
@@ -1167,7 +1173,7 @@ export default function AIChatPanel({
 
                   {/* 消息内容 */}
                   <div
-                    className={`rounded-2xl px-4 py-2 ${
+                    className={`min-w-0 overflow-hidden rounded-2xl px-4 py-2 ${
                       message.role === 'user'
                         ? 'bg-blue-500 text-white'
                         : 'flex-1 bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white'
@@ -1178,7 +1184,7 @@ export default function AIChatPanel({
                         {message.content}
                       </p>
                     ) : (
-                      <div className='w-full'>
+                      <div className='w-full min-w-0 break-words'>
                         {/* 历史消息中已固化的工具调用：持续显示 */}
                         {message.toolCalls && message.toolCalls.length > 0 && (
                           <div className='mb-2'>
@@ -1232,7 +1238,10 @@ export default function AIChatPanel({
         </div>
 
         {/* 输入区域 */}
-        <div className='border-t border-gray-200 p-4 dark:border-gray-700'>
+        <div
+          className='flex-shrink-0 border-t border-gray-200 px-4 pt-3 sm:p-4 dark:border-gray-700'
+          style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+        >
           <div className='flex gap-2'>
             <button
               onClick={handleClearContext}

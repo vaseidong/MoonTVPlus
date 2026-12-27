@@ -124,34 +124,46 @@ const DownloadEpisodeSelector: React.FC<DownloadEpisodeSelectorProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className='fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 backdrop-blur-sm'>
-      <div className='bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-[90vw] max-w-4xl max-h-[80vh] flex flex-col overflow-hidden border border-gray-200 dark:border-gray-700'>
+    <div
+      className='fixed inset-0 z-[10000] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm sm:p-4'
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className='bg-white dark:bg-gray-800 rounded-t-2xl sm:rounded-xl shadow-2xl w-full sm:w-[92vw] max-w-4xl max-h-[85dvh] flex flex-col overflow-hidden border border-gray-200 dark:border-gray-700'
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* 标题栏 */}
-        <div className='flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700'>
-          <div className='flex-1'>
-            <h2 className='text-xl font-bold text-gray-900 dark:text-gray-100'>
+        <div className='flex flex-shrink-0 items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-gray-200 dark:border-gray-700'>
+          <div className='flex-1 min-w-0'>
+            <h2 className='text-base sm:text-xl font-bold text-gray-900 dark:text-gray-100 truncate'>
               选择要下载的集数
             </h2>
-            <p className='text-sm text-gray-500 dark:text-gray-400 mt-1'>
+            <p className='text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-0.5 truncate'>
               {videoTitle}
             </p>
           </div>
-          <div className='flex items-center gap-2'>
+          <div className='flex flex-shrink-0 items-center gap-1.5 sm:gap-2'>
             <button
+              type='button'
               onClick={handleSelectAll}
-              className='px-3 py-1.5 text-xs font-medium text-green-600 hover:text-green-700 hover:bg-green-50 dark:text-green-400 dark:hover:text-green-300 dark:hover:bg-green-900/20 rounded-md transition-colors'
+              className='px-2.5 sm:px-3 py-1.5 min-h-[34px] text-xs font-medium text-green-600 hover:text-green-700 hover:bg-green-50 dark:text-green-400 dark:hover:text-green-300 dark:hover:bg-green-900/20 rounded-md transition-colors whitespace-nowrap'
             >
               全选
             </button>
             <button
+              type='button'
               onClick={handleClearAll}
-              className='px-3 py-1.5 text-xs font-medium text-gray-600 hover:text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-300 dark:hover:bg-gray-700 rounded-md transition-colors'
+              className='px-2.5 sm:px-3 py-1.5 min-h-[34px] text-xs font-medium text-gray-600 hover:text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-300 dark:hover:bg-gray-700 rounded-md transition-colors whitespace-nowrap'
             >
               清空
             </button>
             <button
+              type='button'
+              aria-label='关闭'
               onClick={onClose}
-              className='flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-gray-700 transition-colors'
+              className='flex-shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-gray-700 transition-colors'
             >
               <svg
                 className='w-5 h-5'
@@ -262,8 +274,8 @@ const DownloadEpisodeSelector: React.FC<DownloadEpisodeSelectorProps> = ({
         )}
 
         {/* 集数网格 */}
-        <div className='flex-1 overflow-y-auto px-6 py-4'>
-          <div className='flex flex-wrap gap-3'>
+        <div className='flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4'>
+          <div className='flex flex-wrap gap-2.5 sm:gap-3'>
             {(() => {
               const len = currentEnd - currentStart + 1;
               const episodes = Array.from({ length: len }, (_, i) =>
@@ -274,11 +286,21 @@ const DownloadEpisodeSelector: React.FC<DownloadEpisodeSelectorProps> = ({
               const isSelected = selectedEpisodes.has(episodeIndex);
               const isCurrent = episodeIndex === currentEpisodeIndex;
               const episodeNumber = episodeIndex + 1;
+              const rawTitle = episodesTitles?.[episodeIndex];
+              const label = (() => {
+                if (!rawTitle) return String(episodeNumber);
+                if (rawTitle.match(/^OVA\s+\d+/i)) return rawTitle;
+                const match = rawTitle.match(/(?:第)?(\d+)(?:集|话)/);
+                if (match) return match[1];
+                return rawTitle;
+              })();
               return (
                 <button
                   key={episodeIndex}
+                  type='button'
+                  title={rawTitle || `第 ${episodeNumber} 集`}
                   onClick={() => handleEpisodeClick(episodeIndex)}
-                  className={`h-10 min-w-10 px-3 py-2 flex items-center justify-center text-sm font-medium rounded-md transition-all duration-200 whitespace-nowrap font-mono relative
+                  className={`h-10 min-w-11 max-w-full overflow-hidden px-3 py-2 flex items-center justify-center text-sm font-medium rounded-md transition-all duration-200 whitespace-nowrap font-mono relative
                     ${
                       isSelected
                         ? 'bg-green-500 text-white shadow-lg shadow-green-500/25 dark:bg-green-600'
@@ -286,24 +308,9 @@ const DownloadEpisodeSelector: React.FC<DownloadEpisodeSelectorProps> = ({
                     }
                   `.trim()}
                 >
-                  {(() => {
-                    const title = episodesTitles?.[episodeIndex];
-                    if (!title) {
-                      return episodeNumber;
-                    }
-                    // 如果是 OVA 格式，直接返回完整标题
-                    if (title.match(/^OVA\s+\d+/i)) {
-                      return title;
-                    }
-                    // 如果匹配"第X集"、"第X话"、"X集"、"X话"格式，提取中间的数字
-                    const match = title.match(/(?:第)?(\d+)(?:集|话)/);
-                    if (match) {
-                      return match[1];
-                    }
-                    return title;
-                  })()}
+                  <span className='truncate'>{label}</span>
                   {isCurrent && (
-                    <span className='absolute -top-1 -right-1 w-2 h-2 bg-blue-500 rounded-full'></span>
+                    <span className='absolute top-1 right-1 w-2 h-2 bg-blue-500 rounded-full'></span>
                   )}
                 </button>
               );
@@ -312,8 +319,11 @@ const DownloadEpisodeSelector: React.FC<DownloadEpisodeSelectorProps> = ({
         </div>
 
         {/* 底部操作栏 */}
-        <div className='flex items-center justify-between px-6 py-4 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900'>
-          <div className='text-sm text-gray-600 dark:text-gray-400'>
+        <div
+          className='flex flex-shrink-0 flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 sm:px-6 pt-3 sm:py-4 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900'
+          style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+        >
+          <div className='text-xs sm:text-sm text-gray-600 dark:text-gray-400 truncate'>
             已选择：
             {selectedEpisodes.size === 0 ? (
               <span className='text-red-500 dark:text-red-400'>未选择任何集数</span>

@@ -205,11 +205,90 @@ div[data-media-provider] video {
   object-fit: contain;
 }
 
-/* 手势只作用于视频或超分画布，字幕、弹幕和控制栏保持原亮度。 */
+/* 手势只作用于视频或超分画布，字幕、弹幕和控制栏保持原亮度。
+   非全屏保留 pan-y 允许自然滚动页面；全屏态才锁定手势防止系统抢占。 */
 .art-video-player > video.art-video,
 .art-video-player > canvas[data-mtv-picture] {
-  touch-action: pinch-zoom;
+  touch-action: pan-y pinch-zoom;
   filter: var(--mtv-picture-filter, none);
+}
+
+.art-video-player.art-fullscreen > video.art-video,
+.art-video-player.art-fullscreen > canvas[data-mtv-picture],
+.art-video-player.art-fullscreen-web > video.art-video,
+.art-video-player.art-fullscreen-web > canvas[data-mtv-picture],
+.ios-pwa-immersive .art-video-player > video.art-video,
+.ios-pwa-immersive .art-video-player > canvas[data-mtv-picture] {
+  touch-action: pinch-zoom;
+}
+
+/* 移动端手势提示胶囊（横滑进度预览 + 长按倍速指示） */
+.mtv-gesture-pill {
+  position: absolute;
+  z-index: 60;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: #fff;
+  background: rgba(10, 15, 24, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+}
+
+.mtv-gesture-seek {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  flex-direction: column;
+  gap: 5px;
+  min-width: 148px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  text-align: center;
+}
+
+.mtv-gesture-seek-delta {
+  font-size: 15px;
+  font-weight: 700;
+  color: #4ade80;
+  line-height: 1.2;
+}
+
+.mtv-gesture-seek-time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.mtv-gesture-seek-bar {
+  width: 100%;
+  height: 3px;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+
+.mtv-gesture-seek-bar > span {
+  display: block;
+  height: 100%;
+  background: #22c55e;
+  border-radius: 999px;
+}
+
+.mtv-gesture-speed {
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 
 .art-poster {
@@ -219,17 +298,15 @@ div[data-media-provider] video {
   background-color: #000 !important; /* 其余区域填充为黑色 */
 }
 
-/* iOS PWA 自绘全屏：把这套类加到播放器容器上，直接钉满视口、铺黑底。
-   iPhone 上普通元素用不了 Fullscreen API（只有 <video> 能原生全屏），
-   ArtPlayer 的 fullscreenWeb 又不会转屏、画面还缩在中间，所以这里不借浏览器全屏，
-   只把容器撑满，画面本身交给 object-fit: contain 居中。
-   代价：竖屏放横片就是"整宽一条 + 上下黑边"——这是几何，不会转屏。 */
+/* iOS PWA 自绘全屏：把这套类加到播放器容器上，直接钉满视口、铺黑底。 */
 .ios-pwa-immersive {
   position: fixed !important;
   inset: 0 !important;
   width: 100vw !important;
   height: 100vh !important;
   height: 100dvh !important;
+  max-height: none !important;
+  aspect-ratio: auto !important;
   z-index: 9999 !important;
   background: #000 !important;
 }
@@ -239,18 +316,41 @@ div[data-media-provider] video {
   border-radius: 0 !important;
 }
 
-/* 隐藏移动端竖屏时的 pip 按钮 */
-@media (max-width: 768px) {
-  .art-control-pip {
-    display: none !important;
-  }
+/* 全屏与 iOS PWA 自绘全屏安全区避让（刘海 / 灵动岛 / Home Indicator） */
+.ios-pwa-immersive .art-bottom,
+.art-video-player.art-fullscreen-web .art-bottom {
+  padding-left: max(10px, env(safe-area-inset-left)) !important;
+  padding-right: max(10px, env(safe-area-inset-right)) !important;
+  padding-bottom: max(6px, env(safe-area-inset-bottom)) !important;
+}
 
-  .art-control-fullscreenWeb {
-    display: none !important;
-  }
+.ios-pwa-immersive .art-layer-lock,
+.art-video-player.art-fullscreen-web .art-layer-lock {
+  left: max(12px, env(safe-area-inset-left)) !important;
+}
 
+/* 限制弹幕设置悬浮面板在窄屏不溢出 */
+.artplayer-plugin-danmuku .apd-config-panel {
+  max-width: min(320px, calc(100vw - 24px)) !important;
+  max-height: calc(100% - 56px) !important;
+  overflow-y: auto !important;
+}
+
+/* 触屏设备隐藏桌面悬浮音量条；保留支持画中画的 PiP 与 Android 网页全屏 */
+@media (pointer: coarse) {
   .art-control-volume {
     display: none !important;
+  }
+}
+
+/* 手机非全屏小窗字幕自适应缩小，避免默认 2em 遮挡画面主体 */
+@media (max-width: 767px) {
+  .art-video-player:not(.art-fullscreen):not(.art-fullscreen-web) .art-subtitle {
+    font-size: clamp(13px, 3.8vw, 18px) !important;
+    line-height: 1.35 !important;
+  }
+  .ios-pwa-immersive .art-video-player .art-subtitle {
+    font-size: inherit !important;
   }
 }
 

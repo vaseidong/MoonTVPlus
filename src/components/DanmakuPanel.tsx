@@ -334,8 +334,8 @@ export default function DanmakuPanel({
   return (
     <div className='flex h-full flex-col overflow-hidden'>
       {/* 搜索区域 - 固定在顶部 */}
-      <div className='mb-4 flex-shrink-0'>
-        <div className='flex flex-wrap gap-2'>
+      <div className='mb-3 flex-shrink-0'>
+        <div className='flex flex-nowrap items-center gap-2'>
           <input
             type='text'
             value={searchKeyword}
@@ -352,7 +352,7 @@ export default function DanmakuPanel({
             spellCheck='false'
             data-form-type='other'
             data-lpignore='true'
-            className='flex-1 min-w-[220px] rounded-lg border border-gray-300 px-3 py-2 text-sm
+            className='flex-1 min-w-0 rounded-lg border border-gray-300 px-3 py-2 text-sm
                      transition-colors focus:border-green-500 focus:outline-none
                      focus:ring-2 focus:ring-green-500/20
                      dark:border-gray-600 dark:bg-gray-800 dark:text-white
@@ -360,13 +360,14 @@ export default function DanmakuPanel({
             disabled={isSearching}
           />
           <button
+            type='button'
             onClick={() => handleSearch(searchKeyword)}
             disabled={isSearching}
             className='flex flex-shrink-0 items-center justify-center gap-2 rounded-lg bg-green-500 px-3 py-2
                      text-sm font-medium text-white transition-colors
                      hover:bg-green-600 disabled:cursor-not-allowed
                      disabled:opacity-50 dark:bg-green-600 dark:hover:bg-green-700
-                     lg:px-4 min-w-[44px]'
+                     lg:px-4 min-w-[44px] min-h-[38px]'
           >
             {isSearching ? (
               <div className='h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent' />
@@ -391,7 +392,7 @@ export default function DanmakuPanel({
       </div>
 
       {/* 可滚动内容区域 */}
-      <div className='flex-1 overflow-y-auto min-h-0'>
+      <div className='flex-1 overflow-y-auto overscroll-contain min-h-0'>
         {/* 当前选择的弹幕信息 */}
         {currentSelection && (
           <div
@@ -421,19 +422,20 @@ export default function DanmakuPanel({
         {/* 显示剧集列表 */}
         {selectedAnime && (
           <div className='space-y-2'>
-            {/* 返回按钮 */}
-            <button
-              onClick={handleBackToResults}
-              className='mb-2 text-sm text-green-600 hover:underline
-                       dark:text-green-400'
-            >
-              ← 返回搜索结果
-            </button>
-
-            {/* 动漫标题 */}
-            <h3 className='mb-3 text-base font-semibold text-gray-800 dark:text-white'>
-              {selectedAnime.animeTitle}
-            </h3>
+            {/* 返回按钮与标题吸顶 */}
+            <div className='sticky top-0 z-10 -mx-1 px-1 pt-0.5 pb-2 bg-[var(--app-surface)]/95 backdrop-blur-sm border-b border-gray-200/70 dark:border-gray-700/70'>
+              <button
+                type='button'
+                onClick={handleBackToResults}
+                className='inline-flex items-center min-h-[34px] text-sm font-medium text-green-600 hover:underline
+                         dark:text-green-400'
+              >
+                ← 返回搜索结果
+              </button>
+              <h3 className='text-sm sm:text-base font-semibold text-gray-800 dark:text-white line-clamp-2'>
+                {selectedAnime.animeTitle}
+              </h3>
+            </div>
 
             {/* 加载中 */}
             {isLoadingEpisodes && (
@@ -448,10 +450,10 @@ export default function DanmakuPanel({
             {/* 剧集列表 */}
             {!isLoadingEpisodes && episodes.length > 0 && (
               <div className='pb-4'>
-                <div className='mb-4 border-b border-gray-300 dark:border-gray-700'>
+                <div className='mb-3 flex items-center gap-2 border-b border-gray-300 dark:border-gray-700 pb-2'>
                   <div
                     ref={episodeGroupContainerRef}
-                    className='flex items-center gap-4 overflow-x-auto pb-3'
+                    className='flex flex-1 min-w-0 items-center gap-2 overflow-x-auto scrollbar-hide'
                     onMouseEnter={() => setIsEpisodeGroupHovered(true)}
                     onMouseLeave={() => setIsEpisodeGroupHovered(false)}
                   >
@@ -460,6 +462,7 @@ export default function DanmakuPanel({
                       return (
                         <button
                           key={label}
+                          type='button'
                           ref={(el) => {
                             episodeGroupButtonRefs.current[idx] = el;
                           }}
@@ -468,7 +471,7 @@ export default function DanmakuPanel({
                               episodeDescending ? episodeGroupCount - 1 - idx : idx
                             )
                           }
-                          className={`relative w-20 py-2 text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 text-center ${
+                          className={`relative min-w-[4.25rem] px-2 py-2 text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 text-center ${
                             isActive
                               ? 'text-green-500 dark:text-green-400'
                               : 'text-gray-700 hover:text-green-600 dark:text-gray-300 dark:hover:text-green-400'
@@ -481,17 +484,26 @@ export default function DanmakuPanel({
                         </button>
                       );
                     })}
+                  </div>
+                  <div className='flex flex-shrink-0 items-center gap-1'>
                     <button
+                      type='button'
+                      aria-pressed={episodeDescending}
                       onClick={() => setEpisodeDescending((prev) => !prev)}
-                      className='flex-shrink-0 rounded-md p-2 text-gray-700 hover:bg-gray-100 hover:text-green-600 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-green-400'
+                      className={`flex-shrink-0 rounded-md p-2 transition-colors ${
+                        episodeDescending
+                          ? 'bg-green-500/15 text-green-600 dark:text-green-400'
+                          : 'text-gray-700 hover:bg-gray-100 hover:text-green-600 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-green-400'
+                      }`}
                       title={episodeDescending ? '切换正序' : '切换倒序'}
                     >
-                      <svg className='h-4 w-4' fill='none' stroke='currentColor' viewBox='0 0 24 24'>
+                      <svg className={`h-4 w-4 transition-transform ${episodeDescending ? 'rotate-180' : ''}`} fill='none' stroke='currentColor' viewBox='0 0 24 24'>
                         <path strokeLinecap='round' strokeLinejoin='round' strokeWidth='2' d='M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4' />
                       </svg>
                     </button>
-                    <div className='ml-auto flex items-center gap-1 rounded-md bg-gray-100 p-1 dark:bg-gray-800'>
+                    <div className='flex items-center gap-1 rounded-md bg-gray-100 p-1 dark:bg-gray-800'>
                       <button
+                        type='button'
                         onClick={() => setEpisodeViewMode('list')}
                         title='列表视图'
                         className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
@@ -505,6 +517,7 @@ export default function DanmakuPanel({
                         </svg>
                       </button>
                       <button
+                        type='button'
                         onClick={() => setEpisodeViewMode('grid')}
                         title='格子视图'
                         className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
@@ -638,18 +651,12 @@ export default function DanmakuPanel({
 
                 {/* 信息 */}
                 <div className='min-w-0 flex-1'>
-                  <div className='relative'>
-                    <p className='truncate font-semibold text-gray-800 dark:text-white peer'>
-                      {anime.animeTitle}
-                    </p>
-                    {/* 自定义 tooltip */}
-                    <div
-                      className='absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-3 py-1 bg-gray-800 text-white text-xs rounded-md shadow-lg opacity-0 invisible peer-hover:opacity-100 peer-hover:visible transition-all duration-200 ease-out delay-100 whitespace-nowrap pointer-events-none z-[100]'
-                    >
-                      {anime.animeTitle}
-                      <div className='absolute top-full left-1/2 transform -translate-x-1/2 w-0 h-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-800' />
-                    </div>
-                  </div>
+                  <p
+                    title={anime.animeTitle}
+                    className='line-clamp-2 font-semibold text-sm text-gray-800 dark:text-white leading-snug break-words'
+                  >
+                    {anime.animeTitle}
+                  </p>
                   <div className='mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-400'>
                     <span className='rounded bg-gray-200 px-2 py-0.5 dark:bg-gray-700'>
                       {anime.typeDescription || anime.type}

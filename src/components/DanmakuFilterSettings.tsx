@@ -3,6 +3,7 @@
 
 import { Plus, ToggleLeft, ToggleRight,Trash2, X } from 'lucide-react';
 import { useEffect, useRef,useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { getDanmakuFilterConfig, saveDanmakuFilterConfig } from '@/lib/db.client';
 import { DanmakuFilterConfig, DanmakuFilterRule } from '@/lib/types';
@@ -64,16 +65,14 @@ export default function DanmakuFilterSettings({
   // 阻止背景滚动
   useEffect(() => {
     if (isVisible) {
-      // 保存当前滚动位置
+      const body = document.body;
+      if (body.style.position === 'fixed') return;
+
       const scrollY = window.scrollY;
       const scrollX = window.scrollX;
-      const body = document.body;
       const html = document.documentElement;
-
-      // 获取滚动条宽度
       const scrollBarWidth = window.innerWidth - html.clientWidth;
 
-      // 保存原始样式
       const originalBodyStyle = {
         position: body.style.position,
         top: body.style.top,
@@ -84,7 +83,6 @@ export default function DanmakuFilterSettings({
         overflow: body.style.overflow,
       };
 
-      // 设置body样式来阻止滚动，但保持原位置
       body.style.position = 'fixed';
       body.style.top = `-${scrollY}px`;
       body.style.left = `-${scrollX}px`;
@@ -94,7 +92,6 @@ export default function DanmakuFilterSettings({
       body.style.paddingRight = `${scrollBarWidth}px`;
 
       return () => {
-        // 恢复所有原始样式
         body.style.position = originalBodyStyle.position;
         body.style.top = originalBodyStyle.top;
         body.style.left = originalBodyStyle.left;
@@ -103,7 +100,7 @@ export default function DanmakuFilterSettings({
         body.style.paddingRight = originalBodyStyle.paddingRight;
         body.style.overflow = originalBodyStyle.overflow;
 
-        // 使用 requestAnimationFrame 确保样式恢复后再滚动
+        window.scrollTo(scrollX, scrollY);
         requestAnimationFrame(() => {
           window.scrollTo(scrollX, scrollY);
         });
@@ -210,11 +207,11 @@ export default function DanmakuFilterSettings({
     }));
   };
 
-  if (!isVisible) return null;
+  if (!isVisible || typeof document === 'undefined') return null;
 
-  return (
+  const content = (
     <div
-      className="fixed inset-0 z-[2000] flex items-end justify-center"
+      className="fixed inset-0 z-[10000] flex items-end justify-center"
       onTouchMove={(e) => {
         // 阻止最外层容器的触摸移动，防止背景滚动
         e.preventDefault();
@@ -247,13 +244,12 @@ export default function DanmakuFilterSettings({
 
       {/* 弹窗主体 */}
       <div
-        className="relative w-full bg-white dark:bg-gray-900 rounded-t-3xl shadow-2xl transition-all duration-300 ease-out max-h-[85vh]"
+        className="relative w-full max-w-2xl bg-white dark:bg-gray-900 rounded-t-3xl shadow-2xl transition-all duration-300 ease-out max-h-[85dvh] flex flex-col overflow-hidden"
         onTouchMove={(e) => {
           // 允许弹窗内部滚动，阻止事件冒泡到外层
           e.stopPropagation();
         }}
         style={{
-          marginBottom: 'calc(0rem + env(safe-area-inset-bottom))',
           willChange: 'transform, opacity',
           backfaceVisibility: 'hidden', // 避免闪烁
           transform: isAnimating
@@ -264,18 +260,20 @@ export default function DanmakuFilterSettings({
         }}
       >
         {/* 顶部拖拽指示器 */}
-        <div className="sticky top-0 z-10 bg-white dark:bg-gray-900 pt-3 pb-2">
+        <div className="flex-shrink-0 bg-white dark:bg-gray-900 pt-3 pb-2">
           <div className="flex justify-center">
             <div className="w-12 h-1.5 bg-gray-300 dark:bg-gray-600 rounded-full"></div>
           </div>
         </div>
 
         {/* 头部 */}
-        <div className="flex items-center justify-between px-4 pb-3 border-b border-gray-100 dark:border-gray-800">
+        <div className="flex-shrink-0 flex items-center justify-between px-4 pb-3 border-b border-gray-100 dark:border-gray-800">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
             弹幕关键字屏蔽设置
           </h2>
           <button
+            type="button"
+            aria-label="关闭"
             onClick={onClose}
             className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors duration-150"
           >
@@ -284,7 +282,7 @@ export default function DanmakuFilterSettings({
         </div>
 
         {/* 内容区域 */}
-        <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4 space-y-4">
           {/* 添加规则 */}
           <div className="bg-gray-50 dark:bg-gray-800 rounded-xl p-4 space-y-3">
             <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -423,15 +421,20 @@ export default function DanmakuFilterSettings({
         </div>
 
         {/* 底部按钮 */}
-        <div className="sticky bottom-0 bg-white dark:bg-gray-900 border-t border-gray-100 dark:border-gray-800 px-4 py-4">
+        <div
+          className="flex-shrink-0 bg-white dark:bg-gray-900 border-t border-gray-100 dark:border-gray-800 px-4 pt-4"
+          style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
+        >
           <div className="flex gap-3">
             <button
+              type="button"
               onClick={onClose}
               className="flex-1 px-4 py-3 bg-gray-100 hover:bg-gray-200 active:bg-gray-300 dark:bg-gray-800 dark:hover:bg-gray-700 dark:active:bg-gray-600 text-gray-700 dark:text-gray-300 rounded-xl font-medium transition-all duration-200 active:scale-[0.98]"
             >
               取消
             </button>
             <button
+              type="button"
               onClick={handleSave}
               disabled={saving}
               className="flex-1 px-4 py-3 bg-teal-600 hover:bg-teal-700 active:bg-teal-800 disabled:bg-gray-300 disabled:cursor-not-allowed dark:disabled:bg-gray-700 text-white rounded-xl font-medium transition-all duration-200 active:scale-[0.98] shadow-sm hover:shadow-md disabled:shadow-none"
@@ -450,4 +453,6 @@ export default function DanmakuFilterSettings({
       </div>
     </div>
   );
+
+  return createPortal(content, document.body);
 }

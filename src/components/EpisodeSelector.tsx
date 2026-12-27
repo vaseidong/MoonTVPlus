@@ -6,6 +6,8 @@ import {
   LayoutGrid,
   List as ListIcon,
   Link as LinkIcon,
+  Maximize2,
+  Minimize2,
   MoreVertical,
   Settings,
   Wand2,
@@ -111,6 +113,7 @@ interface EpisodeNamePopupState {
   title: string;
   x: number;
   y: number;
+  arrowOffset: number;
   placement: 'top' | 'bottom';
 }
 
@@ -182,7 +185,7 @@ const EpisodeButton: React.FC<EpisodeButtonProps> = ({
           : undefined
       }
       {...(canShowOriginalName ? longPressProps : {})}
-      className={`relative h-11 min-w-11 px-3 py-2 inline-flex leading-none items-center justify-center text-sm font-medium rounded-md transition-all duration-200 whitespace-nowrap font-mono border ${
+      className={`relative h-11 min-w-11 max-w-full overflow-hidden px-2.5 py-2 inline-flex leading-none items-center justify-center text-sm font-medium rounded-md transition-all duration-200 whitespace-nowrap font-mono border ${
         canShowOriginalName ? 'select-none' : ''
       }
         ${isActive
@@ -200,12 +203,12 @@ const EpisodeButton: React.FC<EpisodeButtonProps> = ({
             } as React.CSSProperties)
           : undefined
       }
-      title={isWatched && !isActive ? '已观看过' : undefined}
+      title={isWatched && !isActive ? '已观看过' : originalTitle || undefined}
     >
       {isWatched && !isActive && (
         <span className='absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400' />
       )}
-      {displayLabel}
+      <span className='truncate'>{displayLabel}</span>
     </button>
   );
 };
@@ -473,6 +476,12 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
   const [expandedLinePanels, setExpandedLinePanels] = useState<Set<string>>(
     new Set()
   );
+  // 移动端是否展开为底部大抽屉
+  const [mobileExpanded, setMobileExpanded] = useState(false);
+  // 换源列表筛选与排序（避免后台测速完成瞬间列表无预警跳动导致误点）
+  const [sortBySpeed, setSortBySpeed] = useState(false);
+  const [hideFailedSources, setHideFailedSources] = useState(false);
+  const episodeScrollRef = useRef<HTMLDivElement>(null);
   const isInitialTesting = retestingSources.size > 0 && !isRetestingAll;
   const [watchedEpisodes, setWatchedEpisodes] = useState<Set<number>>(new Set());
   // 选集按钮长按/右键：原集名 popup（样式参考标题上方 aka 提示）
@@ -497,16 +506,27 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
   const showEpisodeNamePopup = useCallback(
     (title: string, rect: DOMRect) => {
       const gap = 8;
-      const estimatedHeight = 40;
+      const estimatedHeight = 44;
       const spaceAbove = rect.top;
       const placement: 'top' | 'bottom' =
         spaceAbove < estimatedHeight + gap ? 'bottom' : 'top';
-      const x = rect.left + rect.width / 2;
-      const y =
-        placement === 'top' ? rect.top - gap : rect.bottom + gap;
+      const rawX = rect.left + rect.width / 2;
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+      const maxBoxW = Math.min(vw * 0.82, 320);
+      const halfW = maxBoxW / 2;
+      const margin = 12;
+      const clampedX = Math.max(
+        halfW + margin,
+        Math.min(vw - halfW - margin, rawX)
+      );
+      const arrowOffset = Math.max(
+        -(halfW - 14),
+        Math.min(halfW - 14, rawX - clampedX)
+      );
+      const y = placement === 'top' ? rect.top - gap : rect.bottom + gap;
 
       clearEpisodeNamePopupTimer();
-      setEpisodeNamePopup({ title, x, y, placement });
+      setEpisodeNamePopup({ title, x: clampedX, y, arrowOffset, placement });
       // 自动消失，避免遮挡后续操作
       episodeNamePopupTimerRef.current = setTimeout(() => {
         setEpisodeNamePopup(null);
@@ -1478,6 +1498,42 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
     setEpisodeViewMode('list');
   }, [hasRichEpisodeNames]);
 
+  // 切换选集/切集/切视图后自动将当前播放集滚入容器可视居中，不带跑整页
+  useEffect(() => {
+    if (activeTab !== 'episodes') return;
+    const container = episodeScrollRef.current;
+    if (!container) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const activeEl = container.querySelector<HTMLElement>(
+        '[aria-current="true"]'
+      );
+      if (!activeEl) return;
+      const containerRect = container.getBoundingClientRect();
+      const elRect = activeEl.getBoundingClientRect();
+      const targetTop =
+        container.scrollTop +
+        (elRect.top - containerRect.top) -
+        (container.clientHeight - elRect.height) / 2;
+      const clampedTop = Math.max(0, targetTop);
+      if (typeof container.scrollTo === 'function') {
+        container.scrollTo({ top: clampedTop, behavior: 'smooth' });
+      } else {
+        container.scrollTop = clampedTop;
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [activeTab, value, currentPage, episodeViewMode, descending, mobileExpanded]);
+
+  // 移动端展开大抽屉时支持 ESC 关闭
+  useEffect(() => {
+    if (!mobileExpanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileExpanded(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [mobileExpanded]);
+
   // 点击菜单外部关闭三点菜单
   useEffect(() => {
     if (!showEpisodeMenu) return;
@@ -1494,14 +1550,112 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
       document.removeEventListener('mousedown', handleClickOutside);
   }, [showEpisodeMenu]);
 
+  const currentEpisodesOrdered = useMemo(() => {
+    const base = descending
+      ? [...currentEpisodeGroup.episodes].reverse()
+      : currentEpisodeGroup.episodes;
+    return base.filter((ep) => !isEpisodeFiltered(ep));
+  }, [currentEpisodeGroup.episodes, descending, isEpisodeFiltered]);
+
+  const useUniformEpisodeGrid = useMemo(() => {
+    if (currentEpisodesOrdered.length === 0) return true;
+    return currentEpisodesOrdered.every((ep) => {
+      const label = getEpisodeDisplayLabel(episodes_titles?.[ep - 1], ep);
+      return label.length <= 5;
+    });
+  }, [currentEpisodesOrdered, episodes_titles]);
+
+  const failedSourceCount = useMemo(() => {
+    let count = 0;
+    for (const src of displayedSources) {
+      const isCurrent =
+        src.source?.toString() === currentSource?.toString() &&
+        src.id?.toString() === currentId?.toString();
+      if (isCurrent) continue;
+      const info = videoInfoMap.get(getSourceInfoKey(src));
+      if (info?.hasError) count += 1;
+    }
+    return count;
+  }, [displayedSources, currentSource, currentId, videoInfoMap, getSourceInfoKey]);
+
+  const visibleOrderedSources = useMemo(() => {
+    const filtered = hideFailedSources
+      ? displayedSources.filter((src) => {
+          const isCurrent =
+            src.source?.toString() === currentSource?.toString() &&
+            src.id?.toString() === currentId?.toString();
+          if (isCurrent) return true;
+          const info = videoInfoMap.get(getSourceInfoKey(src));
+          return !info?.hasError;
+        })
+      : displayedSources;
+
+    return [...filtered].sort((a, b) => {
+      const aIsCurrent =
+        a.source?.toString() === currentSource?.toString() &&
+        a.id?.toString() === currentId?.toString();
+      const bIsCurrent =
+        b.source?.toString() === currentSource?.toString() &&
+        b.id?.toString() === currentId?.toString();
+
+      if (aIsCurrent && !bIsCurrent) return -1;
+      if (!aIsCurrent && bIsCurrent) return 1;
+
+      if (sortBySpeed) {
+        const aInfo = videoInfoMap.get(getSourceInfoKey(a));
+        const bInfo = videoInfoMap.get(getSourceInfoKey(b));
+        const speedOf = (info: typeof aInfo) =>
+          info
+            ? info.hasError || info.unsupported
+              ? 0
+              : parseSpeedToKBps(info.loadSpeed)
+            : -1;
+        return speedOf(bInfo) - speedOf(aInfo);
+      }
+
+      return 0;
+    });
+  }, [
+    displayedSources,
+    hideFailedSources,
+    sortBySpeed,
+    currentSource,
+    currentId,
+    videoInfoMap,
+    getSourceInfoKey,
+    parseSpeedToKBps,
+  ]);
+
   return (
-    <div className='app-panel px-4 h-full flex flex-col overflow-hidden'>
-      {/* 主要的 Tab 切换 - 无缝融入设计 */}
-      <div className='flex mb-1 -mx-4 flex-shrink-0 border-b border-line'>
-        {/* 选集选项卡 */}
+    <>
+      {mobileExpanded && (
         <div
+          className='fixed inset-0 z-[9990] bg-black/60 backdrop-blur-xs lg:hidden'
+          aria-hidden='true'
+          onClick={() => setMobileExpanded(false)}
+        />
+      )}
+      <div
+        className={`app-panel px-4 flex flex-col overflow-hidden ${
+          mobileExpanded
+            ? 'fixed inset-x-0 bottom-0 z-[9995] h-[82dvh] rounded-b-none rounded-t-2xl shadow-2xl pb-[env(safe-area-inset-bottom)] lg:static lg:z-auto lg:h-full lg:rounded-[var(--app-radius)] lg:shadow-none lg:pb-0'
+            : 'h-full'
+        }`}
+      >
+      {/* 主要的 Tab 切换 - 无缝融入设计 */}
+      <div
+        className='flex items-center mb-1 -mx-4 flex-shrink-0 border-b border-line'
+        role='tablist'
+        aria-label='播放侧栏切换'
+      >
+        {/* 选集选项卡 */}
+        <button
+          type='button'
+          role='tab'
+          aria-selected={activeTab === 'episodes'}
+          disabled={isRoomMember}
           onClick={() => !isRoomMember && setActiveTab('episodes')}
-          className={`flex-1 py-3 px-6 text-center transition-all duration-200 font-medium relative
+          className={`flex-1 py-3 px-2 sm:px-4 text-center transition-all duration-200 font-medium relative whitespace-nowrap
             ${isRoomMember ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}
             ${activeTab === 'episodes'
               ? 'text-accent'
@@ -1511,12 +1665,16 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
         >
           选集
           {isRoomMember && <span className="ml-1 text-xs">🔒</span>}
-        </div>
+        </button>
 
         {/* 换源选项卡 */}
-        <div
+        <button
+          type='button'
+          role='tab'
+          aria-selected={activeTab === 'sources'}
+          disabled={isRoomMember}
           onClick={() => !isRoomMember && handleSourceTabClick()}
-          className={`flex-1 py-3 px-6 text-center transition-all duration-200 font-medium relative
+          className={`flex-1 py-3 px-2 sm:px-4 text-center transition-all duration-200 font-medium relative whitespace-nowrap
             ${isRoomMember ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}
             ${activeTab === 'sources'
               ? 'text-accent'
@@ -1526,12 +1684,15 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
         >
           换源
           {isRoomMember && <span className="ml-1 text-xs">🔒</span>}
-        </div>
+        </button>
 
         {/* 弹幕选项卡 */}
-        <div
+        <button
+          type='button'
+          role='tab'
+          aria-selected={activeTab === 'danmaku'}
           onClick={() => setActiveTab('danmaku')}
-          className={`flex-1 py-3 px-6 text-center cursor-pointer transition-all duration-200 font-medium
+          className={`flex-1 py-3 px-2 sm:px-4 text-center cursor-pointer transition-all duration-200 font-medium whitespace-nowrap
             ${activeTab === 'danmaku'
               ? 'text-accent'
               : inactiveTabClass
@@ -1539,7 +1700,22 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
           `.trim()}
         >
           弹幕
-        </div>
+        </button>
+
+        {/* 移动端展开/收起大抽屉入口 */}
+        <button
+          type='button'
+          onClick={() => setMobileExpanded((prev) => !prev)}
+          aria-label={mobileExpanded ? '收起抽屉' : '展开全部'}
+          title={mobileExpanded ? '收起抽屉' : '展开全部'}
+          className={`lg:hidden flex-shrink-0 mr-1.5 min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center transition-colors ${iconButtonClass}`}
+        >
+          {mobileExpanded ? (
+            <Minimize2 className='w-4 h-4' />
+          ) : (
+            <Maximize2 className='w-4 h-4' />
+          )}
+        </button>
       </div>
 
       {/* 弹幕 Tab 内容 */}
@@ -1572,9 +1748,9 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
       {activeTab === 'episodes' && !(variety && onVarietyGroup) && (
         <>
           {/* 分类标签 */}
-          <div className='relative z-30 flex items-center gap-4 mb-4 border-b border-gray-300 dark:border-gray-700 -mx-6 px-6 flex-shrink-0'>
+          <div className='relative z-30 flex items-center gap-2 mb-3 border-b border-gray-300 dark:border-gray-700 -mx-4 px-4 flex-shrink-0'>
             <div
-              className='flex-1 overflow-x-auto'
+              className='flex-1 min-w-0 overflow-x-auto scrollbar-hide'
               ref={categoryContainerRef}
               onMouseEnter={() => setIsCategoryHovered(true)}
               onMouseLeave={() => setIsCategoryHovered(false)}
@@ -1585,11 +1761,12 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
                   return (
                     <button
                       key={label}
+                      type='button'
                       ref={(el) => {
                         buttonRefs.current[idx] = el;
                       }}
                       onClick={() => handleCategoryClick(idx)}
-                      className={`w-20 relative py-2 text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 text-center 
+                      className={`min-w-[4.25rem] px-2 relative py-2.5 text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 text-center 
                         ${isActive
                           ? 'text-accent'
                           : inactiveActionTextClass
@@ -1605,16 +1782,24 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
                 })}
               </div>
             </div>
-            {/* 向上/向下按钮 */}
+            {/* 向上/向下排序按钮 */}
             <button
-              className={`flex-shrink-0 w-8 h-8 rounded-md flex items-center justify-center ${iconButtonClass} transition-colors transform translate-y-[-4px]`}
+              type='button'
+              aria-label={descending ? '切换正序' : '切换倒序'}
+              aria-pressed={descending}
+              title={descending ? '当前倒序，点击切换正序' : '当前正序，点击切换倒序'}
+              className={`flex-shrink-0 w-10 h-10 rounded-md flex items-center justify-center transition-colors ${
+                descending
+                  ? 'text-accent bg-accent/10'
+                  : iconButtonClass
+              }`}
               onClick={() => {
                 // 切换集数排序（正序/倒序）
                 setDescending((prev) => !prev);
               }}
             >
               <svg
-                className='w-4 h-4'
+                className={`w-4 h-4 transition-transform ${descending ? 'rotate-180' : ''}`}
                 fill='none'
                 stroke='currentColor'
                 viewBox='0 0 24 24'
@@ -1629,13 +1814,15 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
             </button>
             {/* 更多菜单（集数视图切换 / 集数屏蔽 / 手动矫正标题） */}
             <div
-              className='relative flex-shrink-0 transform translate-y-[-4px]'
+              className='relative flex-shrink-0'
               ref={episodeMenuRef}
             >
               <button
-                className={`w-8 h-8 rounded-md flex items-center justify-center ${iconButtonClass} transition-colors`}
+                type='button'
+                className={`w-10 h-10 rounded-md flex items-center justify-center ${iconButtonClass} transition-colors`}
                 onClick={() => setShowEpisodeMenu((v) => !v)}
                 title='更多'
+                aria-label='更多选集设置'
                 aria-haspopup='menu'
                 aria-expanded={showEpisodeMenu}
               >
@@ -1643,12 +1830,12 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
               </button>
               {showEpisodeMenu && (
                 <div
-                  className='absolute right-0 top-9 z-50 min-w-[9rem] rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg py-1'
+                  className='absolute right-0 top-11 z-50 min-w-[9.5rem] rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg py-1'
                   role='menu'
                 >
                   <button
                     role='menuitem'
-                    className='w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors'
+                    className='w-full flex items-center gap-2 px-3 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors'
                     onClick={() => {
                       userSetViewModeRef.current = true;
                       setEpisodeViewMode((m) =>
@@ -1668,7 +1855,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
                   </button>
                   <button
                     role='menuitem'
-                    className='w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors'
+                    className='w-full flex items-center gap-2 px-3 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors'
                     onClick={() => {
                       setShowFilterSettings(true);
                       setShowEpisodeMenu(false);
@@ -1679,7 +1866,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
                   </button>
                   <button
                     role='menuitem'
-                    className='w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors'
+                    className='w-full flex items-center gap-2 px-3 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors'
                     onClick={() => {
                       setShowTitleCorrect(true);
                       setShowEpisodeMenu(false);
@@ -1695,57 +1882,51 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
 
           {/* 集数列表（列表视图）/ 网格 */}
           {episodeViewMode === 'list' ? (
-            <div className='flex flex-col gap-2 overflow-y-auto flex-1 content-start pb-4'>
-              {(() => {
-                const episodes = descending
-                  ? [...currentEpisodeGroup.episodes].reverse()
-                  : currentEpisodeGroup.episodes;
-                // 过滤掉被屏蔽的集数，但保持原有索引
-                return episodes
-                  .filter(episodeNumber => !isEpisodeFiltered(episodeNumber))
-                  .map((episodeNumber) => {
-                    const rawName = richEpisodeNames?.[episodeNumber - 1];
-                    const name =
-                      rawName && rawName.trim() !== ''
-                        ? rawName.trim()
-                        : `第 ${episodeNumber} 集`;
-                    return (
-                      <EpisodeListItem
-                        key={episodeNumber}
-                        episodeNumber={episodeNumber}
-                        isActive={episodeNumber === value}
-                        isWatched={watchedEpisodes.has(episodeNumber)}
-                        name={name}
-                        inactiveRowClass={inactiveEpisodeRowClass}
-                        onSelect={handleEpisodeClick}
-                      />
-                    );
-                  });
-              })()}
+            <div
+              ref={episodeScrollRef}
+              className='flex flex-col gap-2 overflow-y-auto overscroll-contain flex-1 min-h-0 content-start pb-4'
+            >
+              {currentEpisodesOrdered.map((episodeNumber) => {
+                const rawName = richEpisodeNames?.[episodeNumber - 1];
+                const name =
+                  rawName && rawName.trim() !== ''
+                    ? rawName.trim()
+                    : `第 ${episodeNumber} 集`;
+                return (
+                  <EpisodeListItem
+                    key={episodeNumber}
+                    episodeNumber={episodeNumber}
+                    isActive={episodeNumber === value}
+                    isWatched={watchedEpisodes.has(episodeNumber)}
+                    name={name}
+                    inactiveRowClass={inactiveEpisodeRowClass}
+                    onSelect={handleEpisodeClick}
+                  />
+                );
+              })}
             </div>
           ) : (
-            <div className='flex flex-wrap gap-3 overflow-y-auto flex-1 content-start pb-4'>
-              {(() => {
-                const episodes = descending
-                  ? [...currentEpisodeGroup.episodes].reverse()
-                  : currentEpisodeGroup.episodes;
-                // 过滤掉被屏蔽的集数，但保持原有索引
-                return episodes
-                  .filter(episodeNumber => !isEpisodeFiltered(episodeNumber))
-                  .map((episodeNumber) => (
-                    <EpisodeButton
-                      key={episodeNumber}
-                      episodeNumber={episodeNumber}
-                      isActive={episodeNumber === value}
-                      isWatched={watchedEpisodes.has(episodeNumber)}
-                      originalTitle={episodes_titles?.[episodeNumber - 1]}
-                      inactiveEpisodeClass={inactiveEpisodeClass}
-                      enableOriginalNamePopup={isNetdiskSource(currentSource)}
-                      onSelect={handleEpisodeClick}
-                      onShowOriginalName={showEpisodeNamePopup}
-                    />
-                  ));
-              })()}
+            <div
+              ref={episodeScrollRef}
+              className={`overflow-y-auto overscroll-contain flex-1 min-h-0 content-start pb-4 ${
+                useUniformEpisodeGrid
+                  ? 'grid grid-cols-5 sm:grid-cols-6 gap-2'
+                  : 'flex flex-wrap gap-2'
+              }`}
+            >
+              {currentEpisodesOrdered.map((episodeNumber) => (
+                <EpisodeButton
+                  key={episodeNumber}
+                  episodeNumber={episodeNumber}
+                  isActive={episodeNumber === value}
+                  isWatched={watchedEpisodes.has(episodeNumber)}
+                  originalTitle={episodes_titles?.[episodeNumber - 1]}
+                  inactiveEpisodeClass={inactiveEpisodeClass}
+                  enableOriginalNamePopup={isNetdiskSource(currentSource)}
+                  onSelect={handleEpisodeClick}
+                  onShowOriginalName={showEpisodeNamePopup}
+                />
+              ))}
             </div>
           )}
         </>
@@ -1754,16 +1935,49 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
       {/* 换源 Tab 内容 */}
       {activeTab === 'sources' && (
         <div className='flex min-h-0 min-w-0 flex-1 flex-col mt-2'>
-          {/* 全部重测按钮 - 右上角 */}
+          {/* 换源顶部筛选与测速操作栏 */}
           {!sourceSearchLoading && availableSources.length > 0 && (
-            <div className='flex justify-end mb-2 px-2 pb-2 border-b border-gray-300 dark:border-gray-700'>
+            <div className='flex flex-wrap items-center justify-between gap-2 mb-2 px-1 pb-2 border-b border-gray-300 dark:border-gray-700'>
+              <div className='flex items-center gap-1.5 flex-wrap'>
+                <button
+                  type='button'
+                  aria-pressed={sortBySpeed}
+                  onClick={() => setSortBySpeed((prev) => !prev)}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+                    sortBySpeed
+                      ? 'border-accent bg-accent/15 text-accent'
+                      : `border-gray-500/30 ${sourcePillTextClass} hover:border-accent/60`
+                  }`}
+                >
+                  {initialTestingCompleted && !sortBySpeed
+                    ? '测速完成 · 按速度排'
+                    : '按速度排序'}
+                </button>
+                {failedSourceCount > 0 && (
+                  <button
+                    type='button'
+                    aria-pressed={hideFailedSources}
+                    onClick={() => setHideFailedSources((prev) => !prev)}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+                      hideFailedSources
+                        ? 'border-accent bg-accent/15 text-accent'
+                        : `border-gray-500/30 ${sourcePillTextClass} hover:border-accent/60`
+                    }`}
+                  >
+                    {hideFailedSources
+                      ? `已隐藏失效 (${failedSourceCount})`
+                      : `隐藏失效 (${failedSourceCount})`}
+                  </button>
+                )}
+              </div>
               <button
+                type='button'
                 onClick={retestAllSources}
                 disabled={isRetestingAll || retestingSources.size > 0 || isInitialTesting}
-                className={`text-xs font-medium transition-colors ${
+                className={`min-h-[34px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                   isRetestingAll || retestingSources.size > 0 || isInitialTesting
                     ? disabledTextClass
-                    : 'text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer'
+                    : 'text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 cursor-pointer'
                 }`}
               >
                 {isRetestingAll ? '重测中...' : isInitialTesting ? '测速中...' : '全部重测'}
@@ -1785,44 +1999,8 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
             )}
 
           {(displayedSources.length > 0 || sourceSearchLoading || backgroundSourcesLoading || sourceSearchError) && (
-              <div className='min-h-0 min-w-0 w-full flex-1 overflow-x-hidden overflow-y-auto space-y-2 pb-2 [@media(max-width:767px)]:scrollbar-hide [@media(pointer:coarse)]:scrollbar-hide'>
-                {[...displayedSources]
-                  .sort((a, b) => {
-                    const aIsCurrent =
-                      a.source?.toString() === currentSource?.toString() &&
-                      a.id?.toString() === currentId?.toString();
-                    const bIsCurrent =
-                      b.source?.toString() === currentSource?.toString() &&
-                      b.id?.toString() === currentId?.toString();
-
-                    // 当前源始终置顶
-                    if (aIsCurrent && !bIsCurrent) return -1;
-                    if (!aIsCurrent && bIsCurrent) return 1;
-
-                    // 如果初始测速已完成，按网速排序（快的在前）
-                    if (initialTestingCompleted) {
-                      const aKey = getSourceInfoKey(a);
-                      const bKey = getSourceInfoKey(b);
-                      const aInfo = videoInfoMap.get(aKey);
-                      const bInfo = videoInfoMap.get(bKey);
-
-                      // 失败 / 不支持测速按 0 算：排在成功且有速度的后面，但不至于沉到未测的后面
-                      const speedOf = (info: typeof aInfo) =>
-                        info
-                          ? info.hasError || info.unsupported
-                            ? 0
-                            : parseSpeedToKBps(info.loadSpeed)
-                          : -1;
-                      const aSpeed = speedOf(aInfo);
-                      const bSpeed = speedOf(bInfo);
-
-                      // 速度快的排在前面（降序）
-                      return bSpeed - aSpeed;
-                    }
-
-                    return 0;
-                  })
-                  .map((source, index) => {
+              <div className='min-h-0 min-w-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain space-y-2 pb-2 [@media(max-width:767px)]:scrollbar-hide [@media(pointer:coarse)]:scrollbar-hide'>
+                {visibleOrderedSources.map((source, index) => {
                     const isCurrentSource =
                       source.source?.toString() === currentSource?.toString() &&
                       source.id?.toString() === currentId?.toString();
@@ -1954,7 +2132,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
                           {/* tvbox：卡内线路选择器（点击不触发换源卡片本身） */}
                           {bridgeLines.length > 1 && (
                             <div
-                              className='flex min-w-0 w-full items-center gap-1 overflow-x-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+                              className='flex min-w-0 w-full items-center gap-1.5 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
                               onClick={(e) => e.stopPropagation()}
                             >
                               {bridgeLines.map((line) => {
@@ -2016,7 +2194,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
                                         );
                                       }
                                     }}
-                                    className={`flex-shrink-0 flex items-center gap-1 px-2 py-0.5 rounded border text-xs transition-colors ${
+                                    className={`flex-shrink-0 flex items-center gap-1 min-h-[34px] px-2.5 py-1.5 rounded-md border text-xs transition-colors ${
                                       lineInfo?.hasError
                                         ? 'border-red-500/40 text-red-600 dark:text-red-400'
                                         : isActive
@@ -2075,7 +2253,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
                                     return next;
                                   })
                                 }
-                                className={`flex items-center gap-1 self-start px-1.5 py-0.5 rounded text-[11px] transition-colors ${
+                                className={`flex items-center gap-1 self-start min-h-[34px] px-2.5 py-1.5 rounded-md text-xs transition-colors ${
                                   linePanelOpen
                                     ? 'text-accent bg-green-500/10'
                                     : `${
@@ -2279,12 +2457,13 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
                               if (videoInfo) {
                                 return (
                                   <button
+                                    type='button'
                                     onClick={(e) => handleRetestSource(source, e)}
                                     disabled={isTesting}
-                                    className={`text-xs font-medium transition-colors ${
+                                    className={`min-h-[34px] px-2.5 py-1 -mr-1.5 rounded-md text-xs font-medium transition-colors ${
                                       isTesting
                                         ? disabledTextClass
-                                        : 'text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer'
+                                        : 'text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 cursor-pointer'
                                     }`}
                                   >
                                     {isTesting ? '测试中...' : '重新测试'}
@@ -2336,14 +2515,18 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
                 {displayedSources.length > 0 && (
                   <div className='flex-shrink-0 mt-auto pt-2 border-t border-gray-400 dark:border-gray-700'>
                     <button
+                      type='button'
                       onClick={() => {
                         if (videoTitle) {
-                          router.push(
-                            `/search?q=${encodeURIComponent(videoTitle)}`
-                          );
+                          const targetPath =
+                            typeof window !== 'undefined' &&
+                            new URLSearchParams(window.location.search).get('special') === '1'
+                              ? `/under?q=${encodeURIComponent(videoTitle)}`
+                              : `/search?q=${encodeURIComponent(videoTitle)}`;
+                          router.push(targetPath);
                         }
                       }}
-                      className={`w-full text-center text-xs ${faintTextClass} hover:text-green-500 dark:hover:text-green-400 transition-colors py-2`}
+                      className={`w-full text-center text-xs ${faintTextClass} hover:text-green-500 dark:hover:text-green-400 transition-colors py-2.5`}
                     >
                       影片匹配有误？点击去搜索
                     </button>
@@ -2377,7 +2560,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className='fixed z-[1000] px-3 py-2 bg-gray-800 dark:bg-gray-900 text-white text-sm rounded-lg shadow-xl pointer-events-none max-w-[min(80vw,20rem)]'
+            className='fixed z-[10010] px-3 py-2 bg-gray-800 dark:bg-gray-900 text-white text-sm rounded-lg shadow-xl pointer-events-none max-w-[min(82vw,20rem)]'
             style={{
               left: episodeNamePopup.x,
               top: episodeNamePopup.y,
@@ -2392,14 +2575,25 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
               {episodeNamePopup.title}
             </div>
             {episodeNamePopup.placement === 'top' ? (
-              <div className='absolute top-full left-1/2 transform -translate-x-1/2 w-0 h-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-800 dark:border-t-gray-900' />
+              <div
+                className='absolute top-full left-1/2 w-0 h-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-800 dark:border-t-gray-900'
+                style={{
+                  transform: `translateX(calc(-50% + ${episodeNamePopup.arrowOffset}px))`,
+                }}
+              />
             ) : (
-              <div className='absolute bottom-full left-1/2 transform -translate-x-1/2 w-0 h-0 border-l-4 border-r-4 border-b-4 border-transparent border-b-gray-800 dark:border-b-gray-900' />
+              <div
+                className='absolute bottom-full left-1/2 w-0 h-0 border-l-4 border-r-4 border-b-4 border-transparent border-b-gray-800 dark:border-b-gray-900'
+                style={{
+                  transform: `translateX(calc(-50% + ${episodeNamePopup.arrowOffset}px))`,
+                }}
+              />
             )}
           </div>,
           document.body
         )}
     </div>
+    </>
   );
 };
 

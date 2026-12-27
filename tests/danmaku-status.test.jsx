@@ -2,7 +2,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
 
-import DanmakuStatus, { DanmakuSourceOverlay } from '@/components/DanmakuStatus';
+import DanmakuStatus, {
+  DanmakuSourceOverlay,
+  PlayerFullscreenOverlay,
+} from '@/components/DanmakuStatus';
 
 test('选源弹窗随播放器进出网页全屏、容器全屏，按钮不触发播放器点击', async () => {
   const player = document.createElement('div');
@@ -105,5 +108,36 @@ test('移入全屏、退出和播放器重建时只有一个弹幕提示，重�
     view.unmount();
     player.remove();
     container.remove();
+  }
+});
+
+test('DanmakuSourceOverlay 点击遮罩关闭且 PlayerFullscreenOverlay 全屏时 Portal 进宿主', async () => {
+  const player = document.createElement('div');
+  document.body.append(player);
+  const dismiss = jest.fn();
+  const view = render(
+    <>
+      <DanmakuSourceOverlay target={player} onDismiss={dismiss}>
+        <button type='button'>内部选项</button>
+      </DanmakuSourceOverlay>
+      <PlayerFullscreenOverlay target={player}>
+        <div data-testid='fs-err'>重试播放</div>
+      </PlayerFullscreenOverlay>
+    </>
+  );
+  try {
+    fireEvent.click(screen.getByText('内部选项'));
+    expect(dismiss).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('dialog', { name: '选择弹幕源' }));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+
+    expect(within(view.container).getByTestId('fs-err')).toBeTruthy();
+    player.classList.add('art-fullscreen-web');
+    expect(await within(player).findByTestId('fs-err')).toBeTruthy();
+    player.classList.remove('art-fullscreen-web');
+    expect(await within(view.container).findByTestId('fs-err')).toBeTruthy();
+  } finally {
+    view.unmount();
+    player.remove();
   }
 });
