@@ -42,6 +42,7 @@ html[data-sidebar-collapsed] { --rail-width: 4rem; }
   min-height: 32px;
   align-items: center;
   line-height: 1.2;
+  transform: translateY(var(--brand-text-offset, 0px));
 }
 .library-nav-link {
   position: relative;
