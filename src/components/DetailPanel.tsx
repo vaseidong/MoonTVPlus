@@ -18,7 +18,11 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { getBangumiSubject, getBangumiSubjectUrl } from '@/lib/bangumi.client';
-import { appendSpecialSourceParam } from '@/lib/special-source.client';
+import {
+  appendSpecialSourceParam,
+  isSpecialSourceContext,
+  isSpecialSourceKey,
+} from '@/lib/special-source.client';
 import { getTMDBImageUrl } from '@/lib/tmdb.client';
 import { processImageUrl } from '@/lib/utils';
 
@@ -213,9 +217,31 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
   const [originalSource, setOriginalSource] = useState<
     'douban' | 'bangumi' | 'cms' | 'tmdb'
   >('tmdb');
-  const [isUsingTmdb, setIsUsingTmdb] = useState(false);
   const [originalDetailData, setOriginalDetailData] =
     useState<DetailData | null>(null);
+  const [tmdbDetailData, setTmdbDetailData] = useState<DetailData | null>(null);
+
+  // 月之暗面（特殊源）不默认请求 TMDB，其余视频一律默认优先取 TMDB
+  const isSpecialSource =
+    isSpecialSourceContext() || Boolean(source && isSpecialSourceKey(source));
+
+  const fallbackSource: 'bangumi' | 'douban' | 'cms' | null = isSpecialSource
+    ? cmsData || (sourceId && source)
+      ? 'cms'
+      : null
+    : bangumiId || (isBangumi && doubanId)
+      ? 'bangumi'
+      : doubanId && !isBangumi
+        ? 'douban'
+        : cmsData || (sourceId && source)
+          ? 'cms'
+          : null;
+
+  // 稳定保存最新 cmsData，避免父组件每次 render 新建对象触发重复请求
+  const cmsDataRef = React.useRef(cmsData);
+  cmsDataRef.current = cmsData;
+  const cmsDesc = cmsData?.desc;
+  const cmsEpisodesLen = cmsData?.episodes?.length;
 
   const getExternalUrl = () => {
     if (currentSource === 'douban' && doubanId) {
@@ -520,20 +546,20 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
   // 推断媒体类型：集数是更强的线索（单集大概率是电影，多集为剧集），
   // 无集数信息时降级用调用方传入的 type
   const getMediaTypeHint = (): 'movie' | 'tv' | undefined => {
-    const episodesCount = cmsData?.episodes?.length;
+    const episodesCount = cmsDataRef.current?.episodes?.length;
     if (typeof episodesCount === 'number' && episodesCount > 0) {
       return episodesCount === 1 ? 'movie' : 'tv';
     }
     return type;
   };
 
-  // 根据指定的搜索结果加载 TMDB 详情
-  const applyTmdbResult = async (
+  // 根据指定的搜索结果构造 TMDB 详情数据
+  const buildTmdbDetail = async (
     result: any,
     extractedSeasonNumber?: number
-  ) => {
+  ): Promise<DetailData> => {
     const detailId = result.id;
-    const mediaType = result.media_type || type;
+    const mediaType: 'movie' | 'tv' = result.media_type || type;
 
     // 获取详情
     const detailResponse = await fetch(
@@ -559,7 +585,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
       }
     }
 
-    setDetailData({
+    return {
       title:
         mediaType === 'movie'
           ? detailResult.title
@@ -608,11 +634,191 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
       seasons: detailResult.number_of_seasons,
       overview: detailResult.overview,
       tmdbId: detailId,
-      mediaType: mediaType,
+      mediaType,
       seasonNumber: extractedSeasonNumber,
       seriesTitle: mediaType === 'tv' ? detailResult.name : undefined,
-    });
-    setCurrentSource('tmdb');
+    };
+  };
+
+  // 获取 TMDB 详情（有已知 tmdbId 时优先直查，失败或无 ID 时按标题搜索并优选）
+  const loadTmdbDetail = async (): Promise<{
+    data: DetailData;
+    results: any[];
+  }> => {
+    const { searchTitle, extractedSeasonNumber } = parseTmdbSearchInfo();
+
+    if (tmdbId) {
+      try {
+        const directData = await buildTmdbDetail(
+          { id: tmdbId, media_type: getMediaTypeHint() || type },
+          extractedSeasonNumber
+        );
+        return { data: directData, results: [] };
+      } catch (err) {
+        console.warn('按 tmdbId 获取 TMDB 详情失败，回退至标题搜索:', err);
+      }
+    }
+
+    if (!searchTitle) {
+      throw new Error('缺少必要的查询参数');
+    }
+
+    const searchResponse = await fetch(
+      `/api/tmdb/search?query=${encodeURIComponent(searchTitle)}`
+    );
+    if (!searchResponse.ok) {
+      throw new Error('搜索失败');
+    }
+    const searchData = await searchResponse.json();
+
+    if (searchData.results && searchData.results.length > 0) {
+      const best = pickBestTmdbResult(searchData.results, {
+        mediaTypeHint: getMediaTypeHint(),
+        year,
+      });
+      const data = await buildTmdbDetail(best, extractedSeasonNumber);
+      return { data, results: searchData.results };
+    }
+
+    throw new Error('未找到相关内容');
+  };
+
+  // 获取备用/原始数据源（月之暗面仅取 CMS；其余按 Bangumi → Douban → CMS 依次兜底）
+  const loadFallbackDetail = async (): Promise<{
+    source: 'bangumi' | 'douban' | 'cms';
+    data: DetailData;
+  } | null> => {
+    const latestCms = cmsDataRef.current;
+
+    const tryCms = async (): Promise<{
+      source: 'cms';
+      data: DetailData;
+    } | null> => {
+      if (latestCms?.desc) {
+        return {
+          source: 'cms',
+          data: {
+            title,
+            intro: latestCms.desc,
+            episodesCount: latestCms.episodes?.length,
+            poster,
+            year,
+          },
+        };
+      }
+      if (sourceId && source) {
+        try {
+          const response = await fetch(
+            appendSpecialSourceParam(
+              `/api/source-detail?id=${encodeURIComponent(
+                sourceId
+              )}&source=${encodeURIComponent(
+                source
+              )}&title=${encodeURIComponent(title)}`
+            )
+          );
+          if (response.ok) {
+            const data = await response.json();
+            return {
+              source: 'cms',
+              data: {
+                title: data.title || title,
+                intro: data.desc || '',
+                episodesCount:
+                  data.episodes?.length || latestCms?.episodes?.length,
+                poster: data.poster || poster,
+                year: data.year || year,
+              },
+            };
+          }
+        } catch (err) {
+          console.error('获取source-detail失败:', err);
+        }
+      }
+      if (latestCms) {
+        return {
+          source: 'cms',
+          data: {
+            title,
+            intro: latestCms.desc || '',
+            episodesCount: latestCms.episodes?.length,
+            poster,
+            year,
+          },
+        };
+      }
+      return null;
+    };
+
+    if (isSpecialSource) {
+      return tryCms();
+    }
+
+    if (bangumiId || (isBangumi && doubanId)) {
+      const actualBangumiId = bangumiId || doubanId;
+      if (actualBangumiId) {
+        try {
+          const data = await getBangumiSubject(actualBangumiId);
+          return {
+            source: 'bangumi',
+            data: {
+              title: data.name_cn || data.name,
+              originalTitle: data.name,
+              year: data.date ? data.date.substring(0, 4) : undefined,
+              poster: data.images?.large || poster,
+              rating: data.rating
+                ? {
+                    value: data.rating.score,
+                    count: data.rating.total,
+                  }
+                : undefined,
+              intro: data.summary,
+              genres: data.tags?.map((tag: any) => tag.name).slice(0, 5),
+              episodesCount: data.eps,
+              releaseDate: data.date,
+            },
+          };
+        } catch (err) {
+          console.error('获取Bangumi详情失败:', err);
+        }
+      }
+    }
+
+    if (doubanId && !isBangumi) {
+      try {
+        const response = await fetch(`/api/douban/detail?id=${doubanId}`);
+        if (response.ok) {
+          const data = await response.json();
+          return {
+            source: 'douban',
+            data: {
+              title: data.title,
+              originalTitle: data.original_title,
+              year: data.year,
+              poster: data.pic?.large || data.pic?.normal || poster,
+              rating: data.rating
+                ? {
+                    value: data.rating.value,
+                    count: data.rating.count,
+                  }
+                : undefined,
+              intro: data.intro,
+              genres: data.genres,
+              directors: data.directors,
+              actors: data.actors,
+              countries: data.countries,
+              languages: data.languages,
+              duration: data.durations?.[0],
+              episodesCount: data.episodes_count,
+            },
+          };
+        }
+      } catch (err) {
+        console.error('获取豆瓣详情失败:', err);
+      }
+    }
+
+    return tryCms();
   };
 
   // 用户从纠错面板中选择某个搜索结果
@@ -626,7 +832,10 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
 
     try {
       const { extractedSeasonNumber } = parseTmdbSearchInfo();
-      await applyTmdbResult(result, extractedSeasonNumber);
+      const nextData = await buildTmdbDetail(result, extractedSeasonNumber);
+      setDetailData(nextData);
+      setTmdbDetailData(nextData);
+      setCurrentSource('tmdb');
     } catch (err) {
       console.error('切换TMDB结果失败:', err);
       setError(err instanceof Error ? err.message : '切换失败');
@@ -642,179 +851,75 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
       return;
     }
 
+    let cancelled = false;
+
     const fetchDetail = async () => {
       setLoading(true);
       setError(null);
+      setDetailData(null);
+      setOriginalDetailData(null);
+      setTmdbDetailData(null);
+      setSeasonData(null);
+      setSeasonsLoaded(false);
+      setTmdbResults([]);
+      setShowTmdbCorrection(false);
 
       try {
-        // 如果正在使用 TMDB 数据，强制使用 TMDB
-        if (isUsingTmdb && title) {
-          await fetchTmdbData();
-          return;
-        }
-
-        // 优先使用苹果CMS数据（短剧等）
-        // 如果 cmsData 存在但 desc 为空，尝试通过 source-detail API 获取
-        if (cmsData) {
-          setCurrentSource('cms');
-          setOriginalSource('cms');
-          if (cmsData.desc) {
-            // 有 desc，直接使用
-            const data = {
-              title: title,
-              intro: cmsData.desc,
-              episodesCount: cmsData.episodes?.length,
-              poster: poster,
-            };
-            setDetailData(data);
-            setOriginalDetailData(data);
-            setLoading(false);
-            return;
-          }
-
-          // cmsData 存在但 desc 为空，尝试通过 API 获取详情
-          if (sourceId && source) {
-            try {
-              const response = await fetch(
-                appendSpecialSourceParam(`/api/source-detail?id=${encodeURIComponent(
-                  sourceId
-                )}&source=${encodeURIComponent(
-                  source
-                )}&title=${encodeURIComponent(title)}`)
-              );
-              if (response.ok) {
-                const data = await response.json();
-                const detailData = {
-                  title: data.title || title,
-                  intro: data.desc || '',
-                  episodesCount:
-                    data.episodes?.length || cmsData.episodes?.length,
-                  poster: data.poster || poster,
-                  year: data.year,
-                };
-                setDetailData(detailData);
-                setOriginalDetailData(detailData);
-                setLoading(false);
-                return;
-              }
-            } catch (err) {
-              console.error('获取source-detail失败:', err);
-              // 继续执行后续逻辑
-            }
-          }
-        }
-
-        // 优先使用 Bangumi ID（因为 isBangumi 为 true 时，doubanId 实际上是 bangumiId）
-        if (bangumiId || (isBangumi && doubanId)) {
-          setCurrentSource('bangumi');
-          setOriginalSource('bangumi');
-          const actualBangumiId = bangumiId || doubanId;
-          if (!actualBangumiId) {
-            throw new Error('Bangumi ID 缺失');
-          }
-          const data = await getBangumiSubject(actualBangumiId);
-
-          const detailData = {
-            title: data.name_cn || data.name,
-            originalTitle: data.name,
-            year: data.date ? data.date.substring(0, 4) : undefined,
-            poster: data.images?.large || poster,
-            rating: data.rating
-              ? {
-                  value: data.rating.score,
-                  count: data.rating.total,
-                }
-              : undefined,
-            intro: data.summary,
-            genres: data.tags?.map((tag: any) => tag.name).slice(0, 5),
-            episodesCount: data.eps,
-            releaseDate: data.date,
-          };
-          setDetailData(detailData);
-          setOriginalDetailData(detailData);
-          return;
-        }
-
-        // 使用豆瓣ID
-        if (doubanId && !isBangumi) {
-          setCurrentSource('douban');
-          setOriginalSource('douban');
-          const response = await fetch(`/api/douban/detail?id=${doubanId}`);
-          if (!response.ok) {
-            throw new Error('获取豆瓣详情失败');
-          }
-          const data = await response.json();
-
-          const detailData = {
-            title: data.title,
-            originalTitle: data.original_title,
-            year: data.year,
-            poster: data.pic?.large || data.pic?.normal || poster,
-            rating: data.rating
-              ? {
-                  value: data.rating.value,
-                  count: data.rating.count,
-                }
-              : undefined,
-            intro: data.intro,
-            genres: data.genres,
-            directors: data.directors,
-            actors: data.actors,
-            countries: data.countries,
-            languages: data.languages,
-            duration: data.durations?.[0],
-            episodesCount: data.episodes_count,
-          };
-          setDetailData(detailData);
-          setOriginalDetailData(detailData);
-          return;
-        }
-
-        // 使用 TMDB 搜索
-        if (title) {
+        // 除月之暗面外，其余视频默认优先取 TMDB；TMDB 无结果或失败时自动降级到备用源
+        if (!isSpecialSource && (tmdbId || title)) {
           setCurrentSource('tmdb');
-          setOriginalSource('tmdb');
-          await fetchTmdbData();
+          setOriginalSource(fallbackSource || 'tmdb');
+          try {
+            const { data, results } = await loadTmdbDetail();
+            if (cancelled) return;
+            setTmdbResults(results);
+            setDetailData(data);
+            setTmdbDetailData(data);
+            setCurrentSource('tmdb');
+            return;
+          } catch (tmdbErr) {
+            if (cancelled) return;
+            const fallback = await loadFallbackDetail();
+            if (cancelled) return;
+            if (fallback) {
+              setDetailData(fallback.data);
+              setOriginalDetailData(fallback.data);
+              setOriginalSource(fallback.source);
+              setCurrentSource(fallback.source);
+              return;
+            }
+            throw tmdbErr;
+          }
+        }
+
+        // 月之暗面（特殊源）或无标题场景：直接取采集源/备用源，不主动请求 TMDB
+        const fallback = await loadFallbackDetail();
+        if (cancelled) return;
+        if (fallback) {
+          setDetailData(fallback.data);
+          setOriginalDetailData(fallback.data);
+          setOriginalSource(fallback.source);
+          setCurrentSource(fallback.source);
           return;
         }
 
         throw new Error('缺少必要的查询参数');
       } catch (err) {
+        if (cancelled) return;
         console.error('获取详情失败:', err);
         setError(err instanceof Error ? err.message : '获取详情失败');
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
-    };
-
-    // 提取 TMDB 数据获取逻辑为独立函数
-    const fetchTmdbData = async () => {
-      setCurrentSource('tmdb');
-      const { searchTitle, extractedSeasonNumber } = parseTmdbSearchInfo();
-
-      const searchResponse = await fetch(
-        `/api/tmdb/search?query=${encodeURIComponent(searchTitle)}`
-      );
-      if (!searchResponse.ok) {
-        throw new Error('搜索失败');
-      }
-      const searchData = await searchResponse.json();
-
-      if (searchData.results && searchData.results.length > 0) {
-        // 保存全部搜索结果,供纠错切换
-        setTmdbResults(searchData.results);
-        const best = pickBestTmdbResult(searchData.results, {
-          mediaTypeHint: getMediaTypeHint(),
-          year,
-        });
-        await applyTmdbResult(best, extractedSeasonNumber);
-        return;
-      }
-
-      throw new Error('未找到相关内容');
     };
 
     fetchDetail();
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     isOpen,
     doubanId,
@@ -826,36 +931,65 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
     year,
     seasonNumber,
     poster,
-    cmsData,
+    cmsDesc,
+    cmsEpisodesLen,
     sourceId,
     source,
-    isUsingTmdb,
+    isSpecialSource,
   ]);
 
-  // 切换数据源的函数
+  // 切换数据源的函数（支持 TMDB 与 Douban/Bangumi/CMS 双向按需加载与缓存复用）
   const handleToggleSource = async () => {
     if (currentSource === 'tmdb') {
-      // 切换回原始数据源
-      if (originalDetailData) {
+      if (originalDetailData && originalSource !== 'tmdb') {
         setDetailData(originalDetailData);
         setCurrentSource(originalSource);
         setError(null);
+        return;
+      }
+      if (!fallbackSource) return;
+
+      setLoading(true);
+      setError(null);
+      try {
+        const fallback = await loadFallbackDetail();
+        if (!fallback) {
+          throw new Error('获取备用数据源失败');
+        }
+        setDetailData(fallback.data);
+        setOriginalDetailData(fallback.data);
+        setOriginalSource(fallback.source);
+        setCurrentSource(fallback.source);
+      } catch (err) {
+        console.error('切换回原数据源失败:', err);
+        setError(err instanceof Error ? err.message : '切换数据源失败');
+      } finally {
+        setLoading(false);
       }
     } else {
-      // 切换到 TMDB
-      // 保存当前数据
+      // 保存当前非 TMDB 数据，便于再切回
       if (detailData && !originalDetailData) {
         setOriginalDetailData(detailData);
+        setOriginalSource(currentSource);
+      }
+      if (tmdbDetailData) {
+        setDetailData(tmdbDetailData);
+        setCurrentSource('tmdb');
+        setError(null);
+        return;
       }
 
       setLoading(true);
       setError(null);
       try {
-        await fetchTmdbDataForToggle();
+        const { data, results } = await loadTmdbDetail();
+        setTmdbResults(results);
+        setDetailData(data);
+        setTmdbDetailData(data);
+        setCurrentSource('tmdb');
       } catch (err) {
         console.error('切换到TMDB失败:', err);
         setError(err instanceof Error ? err.message : '切换到TMDB失败');
-        // 切换失败，但保持 currentSource 为 tmdb，这样可以显示切换回按钮
         setCurrentSource('tmdb');
       } finally {
         setLoading(false);
@@ -863,31 +997,16 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
     }
   };
 
-  // 用于切换时获取 TMDB 数据
-  const fetchTmdbDataForToggle = async () => {
-    const { searchTitle, extractedSeasonNumber } = parseTmdbSearchInfo();
-
-    const searchResponse = await fetch(
-      `/api/tmdb/search?query=${encodeURIComponent(searchTitle)}`
-    );
-    if (!searchResponse.ok) {
-      throw new Error('搜索失败');
-    }
-    const searchData = await searchResponse.json();
-
-    if (searchData.results && searchData.results.length > 0) {
-      // 保存全部搜索结果,供纠错切换
-      setTmdbResults(searchData.results);
-      const best = pickBestTmdbResult(searchData.results, {
-        mediaTypeHint: getMediaTypeHint(),
-        year,
-      });
-      await applyTmdbResult(best, extractedSeasonNumber);
-      return;
-    }
-
-    throw new Error('未找到相关内容');
-  };
+  const alternateNonTmdbSource =
+    originalSource !== 'tmdb' ? originalSource : fallbackSource;
+  const alternateNonTmdbLabel =
+    alternateNonTmdbSource === 'douban'
+      ? 'Douban'
+      : alternateNonTmdbSource === 'bangumi'
+        ? 'Bangumi'
+        : alternateNonTmdbSource === 'cms'
+          ? 'CMS'
+          : null;
 
   // 异步获取季度和集数详情（仅TMDB）
   useEffect(() => {
@@ -1696,22 +1815,16 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
                         切换到 TMDB
                       </button>
                     )}
-                    {currentSource === 'tmdb' &&
-                      originalSource !== 'tmdb' &&
-                      originalDetailData && (
-                        <button
-                          onClick={handleToggleSource}
-                          disabled={loading}
-                          className='px-3 py-1.5 text-sm rounded-lg bg-gray-500 hover:bg-gray-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
-                        >
-                          切换回{' '}
-                          {originalSource === 'douban'
-                            ? 'Douban'
-                            : originalSource === 'bangumi'
-                            ? 'Bangumi'
-                            : 'CMS'}
-                        </button>
-                      )}
+                    {currentSource === 'tmdb' && alternateNonTmdbLabel && (
+                      <button
+                        onClick={handleToggleSource}
+                        disabled={loading}
+                        className='px-3 py-1.5 text-sm rounded-lg bg-gray-500 hover:bg-gray-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
+                      >
+                        {originalDetailData ? '切换回' : '切换到'}{' '}
+                        {alternateNonTmdbLabel}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2161,22 +2274,16 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
                         切换到 TMDB
                       </button>
                     )}
-                    {currentSource === 'tmdb' &&
-                      originalSource !== 'tmdb' &&
-                      originalDetailData && (
-                        <button
-                          onClick={handleToggleSource}
-                          disabled={loading}
-                          className='px-3 py-1.5 text-sm rounded-lg bg-gray-500 hover:bg-gray-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
-                        >
-                          切换回{' '}
-                          {originalSource === 'douban'
-                            ? 'Douban'
-                            : originalSource === 'bangumi'
-                            ? 'Bangumi'
-                            : 'CMS'}
-                        </button>
-                      )}
+                    {currentSource === 'tmdb' && alternateNonTmdbLabel && (
+                      <button
+                        onClick={handleToggleSource}
+                        disabled={loading}
+                        className='px-3 py-1.5 text-sm rounded-lg bg-gray-500 hover:bg-gray-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
+                      >
+                        {originalDetailData ? '切换回' : '切换到'}{' '}
+                        {alternateNonTmdbLabel}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2306,22 +2413,16 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
                       切换到 TMDB
                     </button>
                   )}
-                  {currentSource === 'tmdb' &&
-                    originalSource !== 'tmdb' &&
-                    originalDetailData && (
-                      <button
-                        onClick={handleToggleSource}
-                        disabled={loading}
-                        className='px-3 py-1.5 text-sm rounded-lg bg-gray-500 hover:bg-gray-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
-                      >
-                        切换回{' '}
-                        {originalSource === 'douban'
-                          ? 'Douban'
-                          : originalSource === 'bangumi'
-                          ? 'Bangumi'
-                          : 'CMS'}
-                      </button>
-                    )}
+                  {currentSource === 'tmdb' && alternateNonTmdbLabel && (
+                    <button
+                      onClick={handleToggleSource}
+                      disabled={loading}
+                      className='px-3 py-1.5 text-sm rounded-lg bg-gray-500 hover:bg-gray-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
+                    >
+                      {originalDetailData ? '切换回' : '切换到'}{' '}
+                      {alternateNonTmdbLabel}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -2768,22 +2869,16 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
                       切换到 TMDB
                     </button>
                   )}
-                  {currentSource === 'tmdb' &&
-                    originalSource !== 'tmdb' &&
-                    originalDetailData && (
-                      <button
-                        onClick={handleToggleSource}
-                        disabled={loading}
-                        className='px-3 py-1.5 text-sm rounded-lg bg-gray-500 hover:bg-gray-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
-                      >
-                        切换回{' '}
-                        {originalSource === 'douban'
-                          ? 'Douban'
-                          : originalSource === 'bangumi'
-                          ? 'Bangumi'
-                          : 'CMS'}
-                      </button>
-                    )}
+                  {currentSource === 'tmdb' && alternateNonTmdbLabel && (
+                    <button
+                      onClick={handleToggleSource}
+                      disabled={loading}
+                      className='px-3 py-1.5 text-sm rounded-lg bg-gray-500 hover:bg-gray-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
+                    >
+                      {originalDetailData ? '切换回' : '切换到'}{' '}
+                      {alternateNonTmdbLabel}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

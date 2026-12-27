@@ -1142,6 +1142,22 @@ function PlayPageClient() {
     videoYear,
   ]);
 
+  // 稳定传给 DetailPanel 的采集源数据（月之暗面默认直用；普通源用于单集/多集类型推断及 TMDB 兜底降级）
+  const detailPanelCmsData = useMemo(() => {
+    if (!detail) return undefined;
+    const isPrivateMediaSource =
+      detail.source === 'openlist' ||
+      isNetdiskSource(detail.source) ||
+      detail.source?.startsWith('emby') ||
+      detail.source === 'xiaoya';
+    if (isPrivateMediaSource) return undefined;
+    return {
+      desc: detail.desc,
+      episodes: detail.episodes,
+      episodes_titles: detail.episodes_titles,
+    };
+  }, [detail]);
+
   // 必须等当前片源与详情一致，才能把弹幕绑定到本集；月之暗面板块无弹幕，直接跳过。
   const danmakuVideo = useMemo(() => {
     if (isSpecialSourcePlay || loading || !detail || String(detail.id) !== String(currentId) || detail.source !== currentSource) return null;
@@ -12074,9 +12090,9 @@ function PlayPageClient() {
           title={detail.title}
           poster={detail.poster}
           doubanId={
-            // 特殊源使用 tmdb，其他使用 cms（通过 doubanId）
-            // 如果有豆瓣ID且不为0，传入doubanId
-            detail.source === 'openlist' ||
+            // 月之暗面与私人影库不传豆瓣 ID；其余保留作备用/切换源
+            isSpecialSourcePlay ||
+              detail.source === 'openlist' ||
               isNetdiskSource(detail.source) ||
               detail.source?.startsWith('emby') ||
               detail.source === 'xiaoya'
@@ -12085,33 +12101,11 @@ function PlayPageClient() {
                 ? detail.douban_id
                 : undefined
           }
-          tmdbId={
-            // 特殊源使用 tmdb
-            detail.source === 'openlist' ||
-              isNetdiskSource(detail.source) ||
-              detail.source?.startsWith('emby') ||
-              detail.source === 'xiaoya'
-              ? detail.tmdb_id
-              : undefined
-          }
+          tmdbId={isSpecialSourcePlay ? undefined : detail.tmdb_id}
           type={detail.type_name === '电影' ? 'movie' : 'tv'}
           year={detail.year}
           currentEpisode={currentEpisodeIndex + 1}
-          cmsData={
-            // 非特殊源使用 cms 数据
-            // 但如果有豆瓣ID且不为0，则不传入cmsData，优先使用豆瓣数据
-            detail.source !== 'openlist' &&
-              !isNetdiskSource(detail.source) &&
-              !detail.source?.startsWith('emby') &&
-              detail.source !== 'xiaoya' &&
-              !(detail.douban_id && detail.douban_id !== 0)
-              ? {
-                desc: detail.desc,
-                episodes: detail.episodes,
-                episodes_titles: detail.episodes_titles,
-              }
-              : undefined
-          }
+          cmsData={detailPanelCmsData}
           sourceId={detail.id}
           source={detail.source}
           useDrawer={isLargeScreen}
