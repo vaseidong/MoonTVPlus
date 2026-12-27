@@ -30,6 +30,10 @@ import type {
   DanmakuSelection,
   DanmakuSettings,
 } from '@/lib/danmaku/types';
+import {
+  isSpecialSourceContext,
+  isSpecialSourceKey,
+} from '@/lib/special-source.client';
 import type { DanmakuFilterConfig, SearchResult } from '@/lib/types';
 
 const useCommitEffect =
@@ -51,11 +55,18 @@ type Props = {
   video: SearchResult | null;
   hints?: PlaybackRequest['hints'];
   index: number;
+  disabled?: boolean;
   player: MutableRefObject<Player | null>;
   plugin: MutableRefObject<Plugin | null>;
   settings: MutableRefObject<DanmakuSettings>;
   filter: MutableRefObject<DanmakuFilterConfig | null>;
 };
+
+function isDanmakuDisabled(video: SearchResult | null, disabled?: boolean) {
+  if (disabled) return true;
+  if (isSpecialSourceContext()) return true;
+  return !!(video?.source && isSpecialSourceKey(video.source));
+}
 
 function autoDisabled(video: SearchResult) {
   if (video.source === 'directplay') return true;
@@ -135,6 +146,7 @@ export function useEpisodeDanmaku({
   video,
   hints,
   index,
+  disabled = false,
   player,
   plugin,
   settings,
@@ -147,7 +159,8 @@ export function useEpisodeDanmaku({
   const attached = useRef<Player | null>(null);
   const current = useRef<AbortController | null>(null);
   const next = useRef<AbortController | null>(null);
-  const scope = video ? episodeScope(video, index) : '';
+  const danmakuDisabled = isDanmakuDisabled(video, disabled);
+  const scope = video && !danmakuDisabled ? episodeScope(video, index) : '';
   // 等值目录刷新不应反复中断同一请求，但任一标题变化都可能影响双向唯一性。
   const titles = useMemo(
     () => JSON.stringify(video?.episodes_titles),
@@ -208,6 +221,12 @@ export function useEpisodeDanmaku({
       const item = latestVideo.current;
       const instance = plugin.current;
       const art = attached.current;
+      if (isDanmakuDisabled(item, disabled)) {
+        cancel();
+        if (art && instance && player.current === art) clear(art, instance);
+        setState({ ...empty, settled: true });
+        return;
+      }
       if (
         !item ||
         !instance ||
@@ -302,7 +321,7 @@ export function useEpisodeDanmaku({
           setState({ ...empty, settled: true });
       }
     },
-    [visit, index, cancel, filter, player, plugin, settings]
+    [visit, index, disabled, cancel, filter, player, plugin, settings]
   );
 
   // 换源搜索可能晚于播放器就绪。同一集内只重验自动匹配或所选源，不打断手选分集和 XML。
@@ -316,6 +335,15 @@ export function useEpisodeDanmaku({
       owner.art === attached.current &&
       owner.art === player.current &&
       owner.instance === plugin.current;
+    if (danmakuDisabled) {
+      cancel();
+      if (ready) clear(owner.art, owner.instance);
+      setState({ ...empty, settled: true });
+      return () => {
+        active.current = null;
+        cancel();
+      };
+    }
     if (ready && visit.scope) void run(intent.current?.request);
     else {
       const item = latestVideo.current;
@@ -330,29 +358,31 @@ export function useEpisodeDanmaku({
       active.current = null;
       cancel();
     };
-  }, [owner, visit, run, cancel, player, plugin]);
+  }, [owner, visit, danmakuDisabled, run, cancel, player, plugin]);
 
   useCommitEffect(() => {
     if (checkedHints.current === hintKey) return;
     checkedHints.current = hintKey;
     next.current?.abort();
     next.current = null;
+    if (danmakuDisabled) return;
     const request = intent.current?.request;
     if (request?.manual || request?.upload) return;
     if (owner && visit.scope && active.current === visit) void run(request);
-  }, [hintKey, owner, visit, run]);
+  }, [hintKey, owner, visit, danmakuDisabled, run]);
 
   const select = useCallback(
     (request: PlaybackRequest) => {
-      if (!visit.scope || active.current !== visit) return;
+      if (danmakuDisabled || !visit.scope || active.current !== visit) return;
       intent.current = { visit, request };
       void run(request);
     },
-    [visit, run]
+    [danmakuDisabled, visit, run]
   );
   const retry = useCallback(() => {
-    if (active.current === visit) void run(intent.current?.request);
-  }, [visit, run]);
+    if (!danmakuDisabled && active.current === visit)
+      void run(intent.current?.request);
+  }, [danmakuDisabled, visit, run]);
   const dismiss = useCallback(() => {
     if (active.current === visit)
       setState((s) => ({
@@ -383,6 +413,7 @@ export function useEpisodeDanmaku({
       const item = latestVideo.current;
       if (
         !item ||
+        isDanmakuDisabled(item, disabled) ||
         !active.current ||
         !attached.current ||
         player.current !== attached.current ||
@@ -400,7 +431,7 @@ export function useEpisodeDanmaku({
         hints: latestHints.current,
       }).catch(() => undefined);
     },
-    [player]
+    [disabled, player]
   );
   return { ...state, scope, select, retry, dismiss, choose, reveal, clearHidden, attach, detach, preload };
 }

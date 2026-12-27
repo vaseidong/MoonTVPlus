@@ -354,3 +354,73 @@ test('禁用自动加载不会弹窗或预加载，手选仍可用并遵守过�
   expect(result.current.selection.danmakuOriginalCount).toBe(2);
   expect(plugin.config.mock.calls.at(-1)[0].danmuku[0].text).toBe('弹幕2');
 });
+
+test('月之暗面（disabled / special=1 / 特殊源 key）完全不加载、不手选、不预加载弹幕', () => {
+  const owner = player();
+  const baseArgs = {
+    video,
+    index: 0,
+    disabled: true,
+    player: ref(owner),
+    plugin: ref(null),
+    filter: ref(null),
+    settings: ref({
+      speed: 5,
+      opacity: 1,
+      fontSize: 20,
+      marginTop: 4,
+      marginBottom: 8,
+      synchronousPlayback: true,
+    }),
+  };
+  const { result, unmount } = renderHook((props) => useEpisodeDanmaku(props), {
+    initialProps: baseArgs,
+  });
+  act(() => result.current.attach(owner));
+  act(() => {
+    result.current.select({ manual: resultFor(4).selection });
+    result.current.retry();
+    result.current.preload(1);
+  });
+  expect(pending).toHaveLength(0);
+  expect(result.current.settled).toBe(true);
+  expect(result.current.loading).toBe(false);
+  expect(result.current.scope).toBe('');
+  unmount();
+
+  const prevUrl = window.location.href;
+  const prevConfig = window.RUNTIME_CONFIG;
+  try {
+    window.history.replaceState({}, '', '/play?special=1&source=x&id=1');
+    const specialCtx = setup();
+    act(() => {
+      specialCtx.result.current.select({ manual: resultFor(5).selection });
+      specialCtx.result.current.preload(1);
+    });
+    expect(pending).toHaveLength(0);
+    expect(specialCtx.result.current.settled).toBe(true);
+    specialCtx.unmount();
+
+    window.history.replaceState({}, '', '/play?source=adult_api&id=1');
+    window.RUNTIME_CONFIG = { SPECIAL_SOURCE_APIS: ['adult_api'] };
+    const specialKeyOwner = player();
+    const specialKeyArgs = {
+      ...baseArgs,
+      disabled: false,
+      video: { ...video, source: 'adult_api' },
+      player: ref(specialKeyOwner),
+      plugin: ref(null),
+    };
+    const specialKeyHook = renderHook((props) => useEpisodeDanmaku(props), {
+      initialProps: specialKeyArgs,
+    });
+    act(() => specialKeyHook.result.current.attach(specialKeyOwner));
+    act(() => specialKeyHook.result.current.preload(1));
+    expect(pending).toHaveLength(0);
+    expect(specialKeyHook.result.current.settled).toBe(true);
+    specialKeyHook.unmount();
+  } finally {
+    window.history.replaceState({}, '', prevUrl);
+    window.RUNTIME_CONFIG = prevConfig;
+  }
+});

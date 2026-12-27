@@ -318,6 +318,7 @@ div[data-media-provider] video {
 
 /* 全屏与 iOS PWA 自绘全屏安全区避让（刘海 / 灵动岛 / Home Indicator） */
 .ios-pwa-immersive .art-bottom,
+.art-video-player.art-fullscreen .art-bottom,
 .art-video-player.art-fullscreen-web .art-bottom {
   padding-left: max(10px, env(safe-area-inset-left)) !important;
   padding-right: max(10px, env(safe-area-inset-right)) !important;
@@ -325,6 +326,7 @@ div[data-media-provider] video {
 }
 
 .ios-pwa-immersive .art-layer-lock,
+.art-video-player.art-fullscreen .art-layer-lock,
 .art-video-player.art-fullscreen-web .art-layer-lock {
   left: max(12px, env(safe-area-inset-left)) !important;
 }
@@ -336,7 +338,42 @@ div[data-media-provider] video {
   overflow-y: auto !important;
 }
 
-/* 触屏设备隐藏桌面悬浮音量条；保留支持画中画的 PiP 与 Android 网页全屏 */
+/* 手机端（竖屏窄屏及触屏横屏）隐藏画中画与网页全屏按钮，避免挤出最右侧原生全屏按钮及 CSS 旋屏异常 */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 540px) {
+  .art-control-pip,
+  .art-control-fullscreenWeb {
+    display: none !important;
+  }
+}
+
+/* 手机非全屏小窗紧凑排布控制栏，确保即使超长时长/有字幕/有清晰度时全屏按钮也始终可见 */
+@media (max-width: 768px) {
+  .art-video-player:not(.art-fullscreen):not(.art-fullscreen-web) {
+    --art-control-height: 34px;
+  }
+  .art-video-player:not(.art-fullscreen):not(.art-fullscreen-web) .art-controls-center {
+    padding: 0 4px !important;
+  }
+  .art-video-player:not(.art-fullscreen):not(.art-fullscreen-web) .artplayer-plugin-danmuku {
+    gap: 6px !important;
+  }
+  /* 非全屏小窗下播放器下方已有「弹幕开/关」快捷抽屉入口，隐藏重复齿轮给全屏按钮留足空间；全屏态自动恢复 */
+  .art-video-player:not(.art-fullscreen):not(.art-fullscreen-web) .artplayer-plugin-danmuku .apd-config {
+    display: none !important;
+  }
+  .art-video-player:not(.art-fullscreen):not(.art-fullscreen-web) .art-control-time {
+    font-size: 11px !important;
+    padding: 0 4px !important;
+  }
+  .ios-pwa-immersive .art-video-player {
+    --art-control-height: 44px;
+  }
+  .ios-pwa-immersive .art-video-player .artplayer-plugin-danmuku .apd-config {
+    display: flex !important;
+  }
+}
+
+/* 触屏设备隐藏桌面悬浮音量条 */
 @media (pointer: coarse) {
   .art-control-volume {
     display: none !important;

@@ -59,7 +59,7 @@ export default function VarietyList({ rows, group, changeGroup, select, active, 
           onClick={() => setDescending(v => !v)}><ArrowDownUp size={16} /></button>
         {settings && <button type='button' title='集数屏蔽' className='flex shrink-0 items-center justify-center w-8 h-9 text-muted hover:text-accent' onClick={settings}><Settings size={16} /></button>}
       </div>
-      <div ref={scroller} className='min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2 space-y-1.5'>
+      <div ref={scroller} className='min-h-0 flex-1 overflow-y-auto overscroll-auto lg:overscroll-contain pb-2 space-y-1.5'>
         {visible.length === 0 && <p className='text-center text-sm text-muted py-5'>暂无可显示的{group === '全部' ? '条目' : group}，请检查分类或屏蔽设置</p>}
         {visible.map(row => {
           const selected = row.index === active;

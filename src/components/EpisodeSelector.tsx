@@ -6,8 +6,6 @@ import {
   LayoutGrid,
   List as ListIcon,
   Link as LinkIcon,
-  Maximize2,
-  Minimize2,
   MoreVertical,
   Settings,
   Wand2,
@@ -315,6 +313,7 @@ interface EpisodeSelectorProps {
   /** 预计算的测速结果，避免重复测速 */
   precomputedVideoInfo?: Map<string, VideoInfo>;
   /** 弹幕相关 */
+  hideDanmaku?: boolean;
   onDanmakuSelect?: (selection: DanmakuSelection, episodes: DanmakuEpisode[]) => void;
   currentDanmakuSelection?: DanmakuSelection | null;
   onUploadDanmaku?: (comments: DanmakuComment[]) => void;
@@ -355,6 +354,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
   backgroundSourcesLoading = false,
   onBridgeDetail,
   precomputedVideoInfo,
+  hideDanmaku = false,
   onDanmakuSelect,
   currentDanmakuSelection,
   onUploadDanmaku,
@@ -476,8 +476,6 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
   const [expandedLinePanels, setExpandedLinePanels] = useState<Set<string>>(
     new Set()
   );
-  // 移动端是否展开为底部大抽屉
-  const [mobileExpanded, setMobileExpanded] = useState(false);
   // 换源列表筛选与排序（避免后台测速完成瞬间列表无预警跳动导致误点）
   const [sortBySpeed, setSortBySpeed] = useState(false);
   const [hideFailedSources, setHideFailedSources] = useState(false);
@@ -617,18 +615,24 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
     setWatchedEpisodes(watched);
   }, [currentSource, currentId, episodeProgressContentKey, totalEpisodes, value, watchedLine]);
 
+  const showDanmakuTab = !hideDanmaku && Boolean(onDanmakuSelect);
+
   // 主要的 tab 状态：'danmaku' | 'episodes' | 'sources'
-  // 默认显示选集选项卡，但如果是房员则显示弹幕
+  // 默认显示选集选项卡，但如果是房员且允许弹幕则显示弹幕
   const [activeTab, setActiveTab] = useState<'danmaku' | 'episodes' | 'sources'>(
-    isRoomMember ? 'danmaku' : 'episodes'
+    isRoomMember && showDanmakuTab ? 'danmaku' : 'episodes'
   );
 
-  // 当房员状态变化时，自动切换到弹幕选项卡
+  // 当房员状态变化或禁用弹幕时，同步修正当前选项卡
   useEffect(() => {
-    if (isRoomMember && (activeTab === 'episodes' || activeTab === 'sources')) {
+    if (!showDanmakuTab && activeTab === 'danmaku') {
+      setActiveTab('episodes');
+      return;
+    }
+    if (isRoomMember && showDanmakuTab && (activeTab === 'episodes' || activeTab === 'sources')) {
       setActiveTab('danmaku');
     }
-  }, [isRoomMember, activeTab]);
+  }, [isRoomMember, showDanmakuTab, activeTab]);
 
   // 当前分组索引（0 开始）
   const initialPage = Math.max(
@@ -1522,17 +1526,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
       }
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [activeTab, value, currentPage, episodeViewMode, descending, mobileExpanded]);
-
-  // 移动端展开大抽屉时支持 ESC 关闭
-  useEffect(() => {
-    if (!mobileExpanded) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileExpanded(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [mobileExpanded]);
+  }, [activeTab, value, currentPage, episodeViewMode, descending]);
 
   // 点击菜单外部关闭三点菜单
   useEffect(() => {
@@ -1627,21 +1621,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
   ]);
 
   return (
-    <>
-      {mobileExpanded && (
-        <div
-          className='fixed inset-0 z-[9990] bg-black/60 backdrop-blur-xs lg:hidden'
-          aria-hidden='true'
-          onClick={() => setMobileExpanded(false)}
-        />
-      )}
-      <div
-        className={`app-panel px-4 flex flex-col overflow-hidden ${
-          mobileExpanded
-            ? 'fixed inset-x-0 bottom-0 z-[9995] h-[82dvh] rounded-b-none rounded-t-2xl shadow-2xl pb-[env(safe-area-inset-bottom)] lg:static lg:z-auto lg:h-full lg:rounded-[var(--app-radius)] lg:shadow-none lg:pb-0'
-            : 'h-full'
-        }`}
-      >
+    <div className='app-panel px-4 h-full flex flex-col overflow-hidden'>
       {/* 主要的 Tab 切换 - 无缝融入设计 */}
       <div
         className='flex items-center mb-1 -mx-4 flex-shrink-0 border-b border-line'
@@ -1686,40 +1666,27 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
           {isRoomMember && <span className="ml-1 text-xs">🔒</span>}
         </button>
 
-        {/* 弹幕选项卡 */}
-        <button
-          type='button'
-          role='tab'
-          aria-selected={activeTab === 'danmaku'}
-          onClick={() => setActiveTab('danmaku')}
-          className={`flex-1 py-3 px-2 sm:px-4 text-center cursor-pointer transition-all duration-200 font-medium whitespace-nowrap
-            ${activeTab === 'danmaku'
-              ? 'text-accent'
-              : inactiveTabClass
-            }
-          `.trim()}
-        >
-          弹幕
-        </button>
-
-        {/* 移动端展开/收起大抽屉入口 */}
-        <button
-          type='button'
-          onClick={() => setMobileExpanded((prev) => !prev)}
-          aria-label={mobileExpanded ? '收起抽屉' : '展开全部'}
-          title={mobileExpanded ? '收起抽屉' : '展开全部'}
-          className={`lg:hidden flex-shrink-0 mr-1.5 min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center transition-colors ${iconButtonClass}`}
-        >
-          {mobileExpanded ? (
-            <Minimize2 className='w-4 h-4' />
-          ) : (
-            <Maximize2 className='w-4 h-4' />
-          )}
-        </button>
+        {/* 弹幕选项卡（月之暗面等无弹幕场景隐藏） */}
+        {showDanmakuTab && (
+          <button
+            type='button'
+            role='tab'
+            aria-selected={activeTab === 'danmaku'}
+            onClick={() => setActiveTab('danmaku')}
+            className={`flex-1 py-3 px-2 sm:px-4 text-center cursor-pointer transition-all duration-200 font-medium whitespace-nowrap
+              ${activeTab === 'danmaku'
+                ? 'text-accent'
+                : inactiveTabClass
+              }
+            `.trim()}
+          >
+            弹幕
+          </button>
+        )}
       </div>
 
       {/* 弹幕 Tab 内容 */}
-      {activeTab === 'danmaku' && onDanmakuSelect && (
+      {showDanmakuTab && activeTab === 'danmaku' && onDanmakuSelect && (
         <div className='flex-1 min-h-0 overflow-hidden'>
           <DanmakuPanel
             key={danmakuScope}
@@ -1884,7 +1851,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
           {episodeViewMode === 'list' ? (
             <div
               ref={episodeScrollRef}
-              className='flex flex-col gap-2 overflow-y-auto overscroll-contain flex-1 min-h-0 content-start pb-4'
+              className='flex flex-col gap-2 overflow-y-auto overscroll-auto lg:overscroll-contain flex-1 min-h-0 content-start pb-4'
             >
               {currentEpisodesOrdered.map((episodeNumber) => {
                 const rawName = richEpisodeNames?.[episodeNumber - 1];
@@ -1908,7 +1875,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
           ) : (
             <div
               ref={episodeScrollRef}
-              className={`overflow-y-auto overscroll-contain flex-1 min-h-0 content-start pb-4 ${
+              className={`overflow-y-auto overscroll-auto lg:overscroll-contain flex-1 min-h-0 content-start pb-4 ${
                 useUniformEpisodeGrid
                   ? 'grid grid-cols-5 sm:grid-cols-6 gap-2'
                   : 'flex flex-wrap gap-2'
@@ -1999,7 +1966,7 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
             )}
 
           {(displayedSources.length > 0 || sourceSearchLoading || backgroundSourcesLoading || sourceSearchError) && (
-              <div className='min-h-0 min-w-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain space-y-2 pb-2 [@media(max-width:767px)]:scrollbar-hide [@media(pointer:coarse)]:scrollbar-hide'>
+              <div className='min-h-0 min-w-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-auto lg:overscroll-contain space-y-2 pb-2 [@media(max-width:767px)]:scrollbar-hide [@media(pointer:coarse)]:scrollbar-hide'>
                 {visibleOrderedSources.map((source, index) => {
                     const isCurrentSource =
                       source.source?.toString() === currentSource?.toString() &&
@@ -2593,7 +2560,6 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
           document.body
         )}
     </div>
-    </>
   );
 };
 

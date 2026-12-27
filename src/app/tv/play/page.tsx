@@ -48,6 +48,10 @@ import {
   getSkipConfig,
   savePlayRecord,
 } from '@/lib/db.client';
+import {
+  isSpecialSourceContext,
+  isSpecialSourceKey,
+} from '@/lib/special-source.client';
 import { loadTVPlayerUpDownAction } from '@/lib/tv-preferences';
 import {
   mergeTVBoxBridgePlaybackSources,
@@ -647,7 +651,9 @@ function TVPlayClient() {
   );
 
   useEffect(() => {
-    initDanmakuModule();
+    if (!isSpecialSourceContext()) {
+      initDanmakuModule();
+    }
   }, []);
 
   useEffect(() => {
@@ -687,7 +693,13 @@ function TVPlayClient() {
     setActiveDanmakuItems([]);
     spawnedDanmakuRef.current.clear();
     lastDanmakuTimeRef.current = timeRef.current.current;
-    if (danmakuEnabled && !loading && detail?.title) {
+    if (
+      danmakuEnabled &&
+      !loading &&
+      detail?.title &&
+      !isSpecialSourceContext() &&
+      !isSpecialSourceKey(detail.source)
+    ) {
       const hints = isVariety(detail) ? varietyGuide(detail, sources).hints : undefined;
       resolveDanmaku(detail, episodeIndex, signal, { tv: true, hints })
         .then(({ comments }) => {

@@ -50,7 +50,11 @@ import {
 } from '@/lib/db.client';
 import { getDoubanDetail } from '@/lib/douban.client';
 import { isEpisodeHiddenByFilter, normalizeEpisodeFilterConfig } from '@/lib/episode-filter';
-import { appendSpecialSourceParam, isSpecialSourceContext } from '@/lib/special-source.client';
+import {
+  appendSpecialSourceParam,
+  isSpecialSourceContext,
+  isSpecialSourceKey,
+} from '@/lib/special-source.client';
 // @author yangxingdong
 import { chartBackup, chartEdition, code as chartCode, Film, keyOf as chartKey } from '@/lib/under';
 import {
@@ -527,7 +531,9 @@ function PlayPageClient() {
   // 监听浏览器原生全屏事件
   useEffect(() => {
     const handleFullscreenChange = () => {
-      const isFullscreen = !!document.fullscreenElement;
+      const isFullscreen = Boolean(
+        document.fullscreenElement || (document as any).webkitFullscreenElement
+      );
       setIsNativeFullscreen(isFullscreen);
     };
 
@@ -793,44 +799,6 @@ function PlayPageClient() {
     danmakuSettingsRef.current = danmakuSettings;
   }, [danmakuSettings]);
 
-  // 初始化弹幕模块（清理过期缓存）
-  useEffect(() => {
-    initDanmakuModule();
-  }, []);
-
-  // 加载弹幕过滤配置
-  useEffect(() => {
-    const loadFilterConfig = async () => {
-      try {
-        const config = await getDanmakuFilterConfig();
-        if (config) {
-          setDanmakuFilterConfig(config);
-          danmakuFilterConfigRef.current = config;
-        } else {
-          // 如果没有配置，设置默认空配置
-          const defaultConfig: DanmakuFilterConfig = { rules: [] };
-          setDanmakuFilterConfig(defaultConfig);
-          danmakuFilterConfigRef.current = defaultConfig;
-        }
-
-        // 加载集数过滤配置
-        const episodeConfig = await getEpisodeFilterConfig();
-        if (episodeConfig) {
-          const normalizedEpisodeConfig = normalizeEpisodeFilterConfig(episodeConfig);
-          setEpisodeFilterConfig(normalizedEpisodeConfig);
-          episodeFilterConfigRef.current = normalizedEpisodeConfig;
-        } else {
-          const defaultEpisodeConfig: EpisodeFilterConfig = normalizeEpisodeFilterConfig();
-          setEpisodeFilterConfig(defaultEpisodeConfig);
-          episodeFilterConfigRef.current = defaultEpisodeConfig;
-        }
-      } catch (error) {
-        console.error('加载过滤配置失败:', error);
-      }
-    };
-    loadFilterConfig();
-  }, []);
-
   // 同步弹幕过滤配置到ref
   useEffect(() => {
     danmakuFilterConfigRef.current = danmakuFilterConfig;
@@ -884,6 +852,54 @@ function PlayPageClient() {
   const chartSources = useRef<SearchResult[]>([]);
   const [fileName] = useState(searchParams.get('fileName') || ''); // 小雅源：用户点击的文件名
   const isDirectPlay = currentSource === 'directplay';
+  // 月之暗面板块无弹幕：不加载弹幕、不挂载弹幕插件与弹幕入口
+  const isSpecialSourcePlay =
+    searchParams.get('special') === '1' ||
+    isSpecialSourceContext() ||
+    isSpecialSourceKey(detail?.source || currentSource);
+  const isSpecialSourcePlayRef = useRef(isSpecialSourcePlay);
+  isSpecialSourcePlayRef.current = isSpecialSourcePlay;
+
+  // 初始化弹幕模块（月之暗面跳过弹幕缓存清理）
+  useEffect(() => {
+    if (!isSpecialSourcePlay) {
+      initDanmakuModule();
+    }
+  }, [isSpecialSourcePlay]);
+
+  // 加载弹幕/集数过滤配置（月之暗面仅加载集数过滤，跳过弹幕过滤配置）
+  useEffect(() => {
+    const loadFilterConfig = async () => {
+      try {
+        if (!isSpecialSourcePlay) {
+          const config = await getDanmakuFilterConfig();
+          if (config) {
+            setDanmakuFilterConfig(config);
+            danmakuFilterConfigRef.current = config;
+          } else {
+            const defaultConfig: DanmakuFilterConfig = { rules: [] };
+            setDanmakuFilterConfig(defaultConfig);
+            danmakuFilterConfigRef.current = defaultConfig;
+          }
+        }
+
+        // 加载集数过滤配置
+        const episodeConfig = await getEpisodeFilterConfig();
+        if (episodeConfig) {
+          const normalizedEpisodeConfig = normalizeEpisodeFilterConfig(episodeConfig);
+          setEpisodeFilterConfig(normalizedEpisodeConfig);
+          episodeFilterConfigRef.current = normalizedEpisodeConfig;
+        } else {
+          const defaultEpisodeConfig: EpisodeFilterConfig = normalizeEpisodeFilterConfig();
+          setEpisodeFilterConfig(defaultEpisodeConfig);
+          episodeFilterConfigRef.current = defaultEpisodeConfig;
+        }
+      } catch (error) {
+        console.error('加载过滤配置失败:', error);
+      }
+    };
+    loadFilterConfig();
+  }, [isSpecialSourcePlay]);
 
   useEffect(() => {
     setNetdiskTMDBMeta(null);
@@ -1126,11 +1142,11 @@ function PlayPageClient() {
     videoYear,
   ]);
 
-  // 必须等当前片源与详情一致，才能把弹幕绑定到本集。
+  // 必须等当前片源与详情一致，才能把弹幕绑定到本集；月之暗面板块无弹幕，直接跳过。
   const danmakuVideo = useMemo(() => {
-    if (loading || !detail || String(detail.id) !== String(currentId) || detail.source !== currentSource) return null;
+    if (isSpecialSourcePlay || loading || !detail || String(detail.id) !== String(currentId) || detail.source !== currentSource) return null;
     return { ...detail, title: detail.title || videoTitle, year: detail.year || videoYear };
-  }, [detail, currentSource, currentId, videoTitle, videoYear, loading]);
+  }, [isSpecialSourcePlay, detail, currentSource, currentId, videoTitle, videoYear, loading]);
   const {
     scope: danmakuScope, selection: currentDanmakuSelection, catalog: danmakuCatalog,
     settled: danmakuAutoLoadSettled, loading: danmakuLoading, choices: danmakuMatches,
@@ -1140,7 +1156,7 @@ function PlayPageClient() {
     attach: attachDanmaku, detach: detachDanmaku, dismiss: dismissDanmakuSources,
     preload: preloadNextEpisodeDanmaku,
   } = useEpisodeDanmaku({
-    video: danmakuVideo, index: currentEpisodeIndex, player: artPlayerRef, hints: guide?.hints,
+    video: danmakuVideo, index: currentEpisodeIndex, disabled: isSpecialSourcePlay, player: artPlayerRef, hints: guide?.hints,
     plugin: danmakuPluginRef, settings: danmakuSettingsRef, filter: danmakuFilterConfigRef,
   });
 
@@ -7198,17 +7214,17 @@ function PlayPageClient() {
             .forEach((el) => el.remove());
         }
 
-        // 动态导入播放器库
+        // 动态导入播放器库（月之暗面板块无弹幕，跳过弹幕插件加载）
         const [ArtplayerModule, HlsModule, DanmukuPlugin, AutoThumbnailPlugin] = await Promise.all([
           import('artplayer'),
           import('hls.js'),
-          import('artplayer-plugin-danmuku'),
+          isSpecialSourcePlay ? Promise.resolve(null) : import('artplayer-plugin-danmuku'),
           import('@/lib/artplayer-plugin-auto-thumbnail'),
         ]);
 
         const Artplayer = ArtplayerModule.default;
         const Hls = HlsModule.default;
-        const artplayerPluginDanmuku = DanmukuPlugin.default as any;
+        const artplayerPluginDanmuku = DanmukuPlugin ? (DanmukuPlugin.default as any) : null;
         const artplayerPluginAutoThumbnail = AutoThumbnailPlugin.default as any;
         const playerTimeouts = new Set<number>();
         const clearTrackedTimeout = (timeoutId: number | null) => {
@@ -7705,52 +7721,56 @@ function PlayPageClient() {
                     scale: 1,
                   }),
                 ]),
-            artplayerPluginDanmuku({
-              danmuku: [],
-              // 显式设为 0，避免手机竖屏 (<512px) 被插件移到 bottom:-40px 导致被 overflow-hidden 裁切
-              width: 0,
-              speed: danmakuSettingsRef.current.speed,
-              opacity: danmakuSettingsRef.current.opacity,
-              fontSize: danmakuSettingsRef.current.fontSize,
-              color: '#FFFFFF',
-              mode: 0,
-              margin: [danmakuSettingsRef.current.marginTop, danmakuSettingsRef.current.marginBottom],
-              antiOverlap: true,
-              synchronousPlayback: danmakuSettingsRef.current.synchronousPlayback,
-              emitter: false,
-              heatmap: false, // 禁用 artplayer 自带热力图，使用自定义热力图
-              // 主题
-              theme: 'dark',
-              // 根据保存的显示状态设置初始可见性
-              visible: danmakuDisplayStateRef.current,
-              filter: (danmu: any) => {
-                // 应用过滤规则
-                const filterConfig = danmakuFilterConfigRef.current;
-                if (filterConfig && filterConfig.rules.length > 0) {
-                  for (const rule of filterConfig.rules) {
-                    // 跳过未启用的规则
-                    if (!rule.enabled) continue;
+            ...(!isSpecialSourcePlay && artplayerPluginDanmuku
+              ? [
+                  artplayerPluginDanmuku({
+                    danmuku: [],
+                    // 显式设为 0，避免手机竖屏 (<512px) 被插件移到 bottom:-40px 导致被 overflow-hidden 裁切
+                    width: 0,
+                    speed: danmakuSettingsRef.current.speed,
+                    opacity: danmakuSettingsRef.current.opacity,
+                    fontSize: danmakuSettingsRef.current.fontSize,
+                    color: '#FFFFFF',
+                    mode: 0,
+                    margin: [danmakuSettingsRef.current.marginTop, danmakuSettingsRef.current.marginBottom],
+                    antiOverlap: true,
+                    synchronousPlayback: danmakuSettingsRef.current.synchronousPlayback,
+                    emitter: false,
+                    heatmap: false, // 禁用 artplayer 自带热力图，使用自定义热力图
+                    // 主题
+                    theme: 'dark',
+                    // 根据保存的显示状态设置初始可见性
+                    visible: danmakuDisplayStateRef.current,
+                    filter: (danmu: any) => {
+                      // 应用过滤规则
+                      const filterConfig = danmakuFilterConfigRef.current;
+                      if (filterConfig && filterConfig.rules.length > 0) {
+                        for (const rule of filterConfig.rules) {
+                          // 跳过未启用的规则
+                          if (!rule.enabled) continue;
 
-                    try {
-                      if (rule.type === 'normal') {
-                        // 普通模式：字符串包含匹配
-                        if (danmu.text.includes(rule.keyword)) {
-                          return false;
-                        }
-                      } else if (rule.type === 'regex') {
-                        // 正则模式：正则表达式匹配
-                        if (new RegExp(rule.keyword).test(danmu.text)) {
-                          return false;
+                          try {
+                            if (rule.type === 'normal') {
+                              // 普通模式：字符串包含匹配
+                              if (danmu.text.includes(rule.keyword)) {
+                                return false;
+                              }
+                            } else if (rule.type === 'regex') {
+                              // 正则模式：正则表达式匹配
+                              if (new RegExp(rule.keyword).test(danmu.text)) {
+                                return false;
+                              }
+                            }
+                          } catch (e) {
+                            console.error('弹幕过滤规则错误:', e);
+                          }
                         }
                       }
-                    } catch (e) {
-                      console.error('弹幕过滤规则错误:', e);
-                    }
-                  }
-                }
-                return true;
-              },
-            }),
+                      return true;
+                    },
+                  }),
+                ]
+              : []),
           ],
           icons: {
             loading:
@@ -7783,46 +7803,50 @@ function PlayPageClient() {
                 return newVal ? '当前开启' : '当前关闭';
               },
             },
-            {
-              html: '弹幕设置',
-              icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 5h16a2 2 0 012 2v8a2 2 0 01-2 2H9l-5 4v-4H4a2 2 0 01-2-2V7a2 2 0 012-2z" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/></svg>',
-              tooltip: '开关 / 字号 / 透明度',
-              onClick() {
-                void exitAnyFullscreen().then(() => {
-                  setShowDanmakuSettingsSheet(true);
-                });
-                return '打开设置';
-              },
-            },
-            {
-              html: '弹幕过滤',
-              icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z" fill="#ffffff"/><path d="M8 12h8" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/></svg>',
-              tooltip: '配置弹幕过滤规则',
-              onClick() {
-                void exitAnyFullscreen().then(() => {
-                  setShowDanmakuFilterSettings(true);
-                });
-                return '打开设置';
-              },
-            },
-            // 热力图开关（仅在未禁用时显示）
-            ...(!danmakuHeatmapDisabledRef.current ? [{
-              name: '弹幕热力',
-              html: '弹幕热力',
-              icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z" fill="#ffffff"/></svg>',
-              switch: danmakuHeatmapEnabledRef.current,
-              onSwitch: function (item: any) {
-                const newVal = !item.switch;
-                try {
-                  localStorage.setItem('danmaku_heatmap_enabled', String(newVal));
-                  setDanmakuHeatmapEnabled(newVal);
-                  console.log('弹幕热力已', newVal ? '开启' : '关闭');
-                } catch (err) {
-                  console.error('切换弹幕热力失败:', err);
-                }
-                return newVal;
-              },
-            }] : []),
+            ...(!isSpecialSourcePlay
+              ? [
+                  {
+                    html: '弹幕设置',
+                    icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 5h16a2 2 0 012 2v8a2 2 0 01-2 2H9l-5 4v-4H4a2 2 0 01-2-2V7a2 2 0 012-2z" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/></svg>',
+                    tooltip: '开关 / 字号 / 透明度',
+                    onClick() {
+                      void exitAnyFullscreen().then(() => {
+                        setShowDanmakuSettingsSheet(true);
+                      });
+                      return '打开设置';
+                    },
+                  },
+                  {
+                    html: '弹幕过滤',
+                    icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z" fill="#ffffff"/><path d="M8 12h8" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/></svg>',
+                    tooltip: '配置弹幕过滤规则',
+                    onClick() {
+                      void exitAnyFullscreen().then(() => {
+                        setShowDanmakuFilterSettings(true);
+                      });
+                      return '打开设置';
+                    },
+                  },
+                  // 热力图开关（仅在未禁用时显示）
+                  ...(!danmakuHeatmapDisabledRef.current ? [{
+                    name: '弹幕热力',
+                    html: '弹幕热力',
+                    icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z" fill="#ffffff"/></svg>',
+                    switch: danmakuHeatmapEnabledRef.current,
+                    onSwitch: function (item: any) {
+                      const newVal = !item.switch;
+                      try {
+                        localStorage.setItem('danmaku_heatmap_enabled', String(newVal));
+                        setDanmakuHeatmapEnabled(newVal);
+                        console.log('弹幕热力已', newVal ? '开启' : '关闭');
+                      } catch (err) {
+                        console.error('切换弹幕热力失败:', err);
+                      }
+                      return newVal;
+                    },
+                  }] : []),
+                ]
+              : []),
             // 移动端若不支持 WebGPU 则隐藏 Anime4K 项，减少 180px 矮设置栏拥挤度
             ...(!isCoarsePointer || webGPUSupported ? [{
               name: 'Anime4K超分',
@@ -8618,7 +8642,7 @@ function PlayPageClient() {
             }
           }
 
-          if (playerInstance.plugins?.artplayerPluginDanmuku) {
+          if (!isSpecialSourcePlay && playerInstance.plugins?.artplayerPluginDanmuku) {
             attachDanmaku(playerInstance);
 
             // 监听弹幕配置变化事件
@@ -8771,8 +8795,8 @@ function PlayPageClient() {
           setIsWebFullscreen(isFullscreen);
         });
 
-        // 添加自定义热力图到播放器控制层（支持 90° 旋转全屏并统一在 destroy 时清理）
-        if (!danmakuHeatmapDisabledRef.current) {
+        // 添加自定义热力图到播放器控制层（月之暗面无弹幕跳过；支持 90° 旋转全屏并统一在 destroy 时清理）
+        if (!isSpecialSourcePlay && !danmakuHeatmapDisabledRef.current) {
           artPlayerRef.current.controls.add({
             name: 'custom-heatmap',
             position: 'top',
@@ -9734,10 +9758,11 @@ function PlayPageClient() {
             }
           }
 
-          // 下集弹幕预加载逻辑
-          const nextEpisodeDanmakuPreloadEnabled = typeof window !== 'undefined'
-            ? localStorage.getItem('nextEpisodeDanmakuPreload') === 'true'
-            : false;
+          // 下集弹幕预加载逻辑（月之暗面无弹幕，跳过）
+          const nextEpisodeDanmakuPreloadEnabled =
+            !isSpecialSourcePlayRef.current &&
+            typeof window !== 'undefined' &&
+            localStorage.getItem('nextEpisodeDanmakuPreload') === 'true';
 
           if (nextEpisodeDanmakuPreloadEnabled) {
             const currentTime = artPlayerRef.current?.currentTime || 0;
@@ -9784,6 +9809,7 @@ function PlayPageClient() {
   }, [
     videoUrl,
     loading,
+    isSpecialSourcePlay,
     blockAdEnabled,
     harmonyHlsPlaybackMode,
     nativeHlsAdBlockEnabled,
@@ -10343,7 +10369,7 @@ function PlayPageClient() {
           }}
         />
       )}
-      {danmakuPicker && (
+      {!isSpecialSourcePlay && danmakuPicker && (
         <DanmakuSourceOverlay
           target={danmakuStatusTarget}
           onDismiss={dismissDanmakuSources}
@@ -10368,7 +10394,7 @@ function PlayPageClient() {
         </DanmakuSourceOverlay>
       )}
       {/* 弹幕源选择对话框 */}
-      {danmakuMatches.length > 0 && (
+      {!isSpecialSourcePlay && danmakuMatches.length > 0 && (
         <DanmakuSourceOverlay
           target={danmakuStatusTarget}
           onDismiss={dismissDanmakuSources}
@@ -10592,8 +10618,14 @@ function PlayPageClient() {
               className={`transition-all duration-300 ease-in-out rounded-none sm:rounded-xl border-y sm:border border-line flex flex-col -mx-4 sm:mx-0 lg:mx-0 ${isEpisodeSelectorCollapsed ? 'col-span-1' : 'lg:col-span-3'
                 }`}
             >
-              {/* 播放器容器：移动端吸顶贴合 MobileHeader 下方，边看边选集/刷评论 */}
-              <div className='sticky top-[calc(56px+var(--safe-top,0px))] z-30 lg:static lg:z-auto relative w-full aspect-video max-h-[48dvh] bg-black sm:rounded-t-[14px] lg:rounded-[14px] lg:aspect-auto lg:max-h-none lg:flex-1 lg:min-h-0'>
+              {/* 播放器容器：非全屏时移动端吸顶贴合 MobileHeader 下方；全屏态解除 sticky/z-30 与高度限制，避免影响手机端全屏 */}
+              <div
+                className={`${
+                  isNativeFullscreen || isWebFullscreen || isImmersiveFullscreenState
+                    ? 'relative w-full aspect-video bg-black lg:aspect-auto lg:flex-1 lg:min-h-0'
+                    : 'sticky top-[calc(56px+var(--safe-top,0px))] z-30 lg:static lg:z-auto relative w-full aspect-video max-h-[48dvh] bg-black sm:rounded-t-[14px] lg:rounded-[14px] lg:aspect-auto lg:max-h-none lg:flex-1 lg:min-h-0'
+                }`}
+              >
                 <div
                   ref={artRef}
                   className='bg-black w-full h-full sm:rounded-t-[14px] lg:rounded-[14px] overflow-hidden shadow-sm'
@@ -10723,18 +10755,20 @@ function PlayPageClient() {
                   </PlayerFullscreenOverlay>
                 )}
 
-                {/* 重试只重新加载本集弹幕，不切换视频或重置播放进度。 */}
-                <DanmakuStatus
-                  target={danmakuStatusTarget}
-                  loading={danmakuLoading}
-                  error={danmakuError}
-                  notice={danmakuNotice}
-                  choose={chooseDanmaku}
-                  hiddenCount={danmakuHidden ? danmakuCount : 0}
-                  reveal={revealDanmaku}
-                  retry={retryDanmaku}
-                  dismiss={dismissDanmakuSources}
-                />
+                {/* 重试只重新加载本集弹幕，不切换视频或重置播放进度（月之暗面无弹幕不渲染）。 */}
+                {!isSpecialSourcePlay && (
+                  <DanmakuStatus
+                    target={danmakuStatusTarget}
+                    loading={danmakuLoading}
+                    error={danmakuError}
+                    notice={danmakuNotice}
+                    choose={chooseDanmaku}
+                    hiddenCount={danmakuHidden ? danmakuCount : 0}
+                    reveal={revealDanmaku}
+                    retry={retryDanmaku}
+                    dismiss={dismissDanmakuSources}
+                  />
+                )}
 
               </div>
 
@@ -10761,20 +10795,22 @@ function PlayPageClient() {
                     <span>{favorited ? '已收藏' : '收藏'}</span>
                   </button>
 
-                  <button
-                    type='button'
-                    onClick={() => setShowDanmakuSettingsSheet(true)}
-                    className={`flex-shrink-0 inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full text-xs font-medium border transition-colors ${
-                      danmakuVisibleState
-                        ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
-                        : tmdbBackdrop
-                          ? 'border-white/25 bg-white/12 text-white'
-                          : 'border-line bg-[var(--app-surface-soft)] text-[var(--app-text)]'
-                    }`}
-                  >
-                    <MessageSquare className='h-4 w-4' />
-                    <span>弹幕{danmakuVisibleState ? '开' : '关'}</span>
-                  </button>
+                  {!isSpecialSourcePlay && (
+                    <button
+                      type='button'
+                      onClick={() => setShowDanmakuSettingsSheet(true)}
+                      className={`flex-shrink-0 inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full text-xs font-medium border transition-colors ${
+                        danmakuVisibleState
+                          ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                          : tmdbBackdrop
+                            ? 'border-white/25 bg-white/12 text-white'
+                            : 'border-line bg-[var(--app-surface-soft)] text-[var(--app-text)]'
+                      }`}
+                    >
+                      <MessageSquare className='h-4 w-4' />
+                      <span>弹幕{danmakuVisibleState ? '开' : '关'}</span>
+                    </button>
+                  )}
 
                   {detail && (
                     <button
@@ -11390,12 +11426,22 @@ function PlayPageClient() {
                   );
                 }}
                 precomputedVideoInfo={precomputedVideoInfo}
-                onDanmakuSelect={(selection, episodes) =>
-                  selectDanmaku({ manual: selection, episodes })
+                hideDanmaku={isSpecialSourcePlay}
+                onDanmakuSelect={
+                  isSpecialSourcePlay
+                    ? undefined
+                    : (selection, episodes) =>
+                        selectDanmaku({ manual: selection, episodes })
                 }
-                currentDanmakuSelection={currentDanmakuSelection}
-                onUploadDanmaku={(comments) => selectDanmaku({ upload: comments })}
-                danmakuScope={danmakuScope}
+                currentDanmakuSelection={
+                  isSpecialSourcePlay ? null : currentDanmakuSelection
+                }
+                onUploadDanmaku={
+                  isSpecialSourcePlay
+                    ? undefined
+                    : (comments) => selectDanmaku({ upload: comments })
+                }
+                danmakuScope={isSpecialSourcePlay ? undefined : danmakuScope}
                 episodeFilterConfig={episodeFilterConfig}
                 onFilterConfigUpdate={setEpisodeFilterConfig}
                 onShowToast={(message, type) => {
@@ -11820,31 +11866,33 @@ function PlayPageClient() {
       />
 
       {/* 弹幕过滤设置对话框 */}
-      <DanmakuFilterSettings
-        isOpen={showDanmakuFilterSettings}
-        onClose={() => setShowDanmakuFilterSettings(false)}
-        onConfigUpdate={(config) => {
-          setDanmakuFilterConfig(config);
-          danmakuFilterConfigRef.current = config;
+      {!isSpecialSourcePlay && (
+        <DanmakuFilterSettings
+          isOpen={showDanmakuFilterSettings}
+          onClose={() => setShowDanmakuFilterSettings(false)}
+          onConfigUpdate={(config) => {
+            setDanmakuFilterConfig(config);
+            danmakuFilterConfigRef.current = config;
 
-          // 重新加载弹幕以应用新的过滤规则
-          if (danmakuPluginRef.current) {
-            try {
-              danmakuPluginRef.current.load();
-              console.log('弹幕过滤规则已更新，重新加载弹幕');
-            } catch (error) {
-              console.error('重新加载弹幕失败:', error);
+            // 重新加载弹幕以应用新的过滤规则
+            if (danmakuPluginRef.current) {
+              try {
+                danmakuPluginRef.current.load();
+                console.log('弹幕过滤规则已更新，重新加载弹幕');
+              } catch (error) {
+                console.error('重新加载弹幕失败:', error);
+              }
             }
-          }
-        }}
-        onShowToast={(message, type) => {
-          setToast({
-            message,
-            type,
-            onClose: () => setToast(null),
-          });
-        }}
-      />
+          }}
+          onShowToast={(message, type) => {
+            setToast({
+              message,
+              type,
+              onClose: () => setToast(null),
+            });
+          }}
+        />
+      )}
 
       {/* 快捷键说明弹窗 */}
       {showShortcutDialog && (
@@ -12149,18 +12197,20 @@ function PlayPageClient() {
         }}
       />
 
-      <DanmakuSettingsSheet
-        isOpen={showDanmakuSettingsSheet}
-        onClose={() => setShowDanmakuSettingsSheet(false)}
-        visible={danmakuVisibleState}
-        onToggleVisible={toggleDanmakuVisibleFromSheet}
-        settings={danmakuSettings}
-        onChangeSettings={applyDanmakuSettingsFromSheet}
-        onOpenFilter={() => setShowDanmakuFilterSettings(true)}
-        heatmapEnabled={danmakuHeatmapEnabled}
-        heatmapAvailable={!danmakuHeatmapDisabled}
-        onToggleHeatmap={toggleDanmakuHeatmapFromSheet}
-      />
+      {!isSpecialSourcePlay && (
+        <DanmakuSettingsSheet
+          isOpen={showDanmakuSettingsSheet}
+          onClose={() => setShowDanmakuSettingsSheet(false)}
+          visible={danmakuVisibleState}
+          onToggleVisible={toggleDanmakuVisibleFromSheet}
+          settings={danmakuSettings}
+          onChangeSettings={applyDanmakuSettingsFromSheet}
+          onOpenFilter={() => setShowDanmakuFilterSettings(true)}
+          heatmapEnabled={danmakuHeatmapEnabled}
+          heatmapAvailable={!danmakuHeatmapDisabled}
+          onToggleHeatmap={toggleDanmakuHeatmapFromSheet}
+        />
+      )}
 
       <ExternalPlayersSheet
         isOpen={showExternalPlayersSheet}
