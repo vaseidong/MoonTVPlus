@@ -449,7 +449,7 @@ export default function DanmakuPanel({
 
             {/* 剧集列表 */}
             {!isLoadingEpisodes && episodes.length > 0 && (
-              <div className='pb-4'>
+              <div className='pb-3'>
                 <div className='mb-3 flex items-center gap-2 border-b border-gray-300 dark:border-gray-700 pb-2'>
                   <div
                     ref={episodeGroupContainerRef}
@@ -626,7 +626,7 @@ export default function DanmakuPanel({
 
         {/* 显示搜索结果 */}
         {!selectedAnime && searchResults.length > 0 && (
-          <div className='space-y-2 pb-4'>
+          <div className='space-y-2 pb-3'>
             {searchResults.map((anime) => (
               <div
                 key={anime.animeId}
@@ -685,7 +685,7 @@ export default function DanmakuPanel({
 
         {/* 上传弹幕区域 - 移动端：在滚动容器内 */}
         {onUploadDanmaku && (
-          <div className='mt-3 border-t border-gray-200 pt-3 dark:border-gray-700 md:hidden'>
+          <div className='border-t border-gray-200 py-2 dark:border-gray-700 md:hidden'>
             <input
               ref={fileInputRef}
               type='file'
@@ -694,6 +694,7 @@ export default function DanmakuPanel({
               className='hidden'
             />
             <button
+              type='button'
               onClick={() => fileInputRef.current?.click()}
               className='w-full text-center text-xs text-gray-500 dark:text-gray-400 hover:text-green-500 dark:hover:text-green-400 transition-colors py-2'
             >
@@ -705,8 +706,9 @@ export default function DanmakuPanel({
 
       {/* 上传弹幕区域 - PC端：固定在底部 */}
       {onUploadDanmaku && (
-        <div className='mt-3 flex-shrink-0 border-t border-gray-200 pt-3 dark:border-gray-700 hidden md:block'>
+        <div className='flex-shrink-0 border-t border-gray-200 py-2 dark:border-gray-700 hidden md:block'>
           <button
+            type='button'
             onClick={() => fileInputRef.current?.click()}
             className='w-full text-center text-xs text-gray-500 dark:text-gray-400 hover:text-green-500 dark:hover:text-green-400 transition-colors py-2'
           >
