@@ -19,8 +19,15 @@ export default function TopProgressBar() {
   const router = useRouter();
   const isNavigatingRef = useRef(false);
   const previousPathnameRef = useRef(pathname);
+  const previousLocationPathnameRef = useRef('');
+  const previousLocationSearchRef = useRef('');
 
   useEffect(() => {
+    // 先初始化弹窗返回栈，确保其 popstate 监听器早于 TopProgressBar 注册
+    syncModalBackHistoryState();
+    previousLocationPathnameRef.current = window.location.pathname;
+    previousLocationSearchRef.current = window.location.search;
+
     // 配置 NProgress
     NProgress.configure({
       showSpinner: false,
@@ -115,6 +122,24 @@ export default function TopProgressBar() {
       if (isModalBackPopState(event)) {
         return;
       }
+      const nextPathname = window.location.pathname;
+      const nextSearch = window.location.search;
+      const pathnameChanged =
+        nextPathname !== previousLocationPathnameRef.current;
+      const searchChanged =
+        nextSearch !== previousLocationSearchRef.current;
+      // 同页历史记录变更（例如弹窗哨兵前进/回退、hash 变化、同页查询态切换）不会触发路由刷新，
+      // 若启动进度条会导致其一直停留在顶部无法结束。
+      // 与 router.push/replace 保持一致：仅路径变化，或 /play、/live 参数变化时显示进度条。
+      if (
+        !pathnameChanged &&
+        !(
+          searchChanged &&
+          (nextPathname === '/play' || nextPathname === '/live')
+        )
+      ) {
+        return;
+      }
       isNavigatingRef.current = true;
       NProgress.start();
     };
@@ -144,6 +169,8 @@ export default function TopProgressBar() {
       isNavigatingRef.current = false;
     }
     previousPathnameRef.current = pathname;
+    previousLocationPathnameRef.current = window.location.pathname;
+    previousLocationSearchRef.current = window.location.search;
   }, [pathname, searchParams]);
 
   return null;

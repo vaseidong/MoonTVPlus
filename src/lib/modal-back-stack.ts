@@ -30,8 +30,11 @@ let passThroughInFlight = false;
 let passThroughTimer: ReturnType<typeof setTimeout> | null = null;
 let navSuppressUntil = 0;
 
-// 在 popstate 捕获阶段标记已被弹窗栈消费的事件，供 TopProgressBar 等冒泡监听器识别
-let lastHandledPopStateEvent: Event | null = null;
+// 记录已处理与已被弹窗返回栈消费的 popstate 事件。
+// 使用 WeakSet 支持任意监听器顺序（真实浏览器中 window 上的 popstate 处于 AT_TARGET 阶段，
+// 按注册顺序而非 capture 优先执行）以及嵌套同步派发场景。
+let processedPopStateEvents = new WeakSet<Event>();
+let handledPopStateEvents = new WeakSet<Event>();
 
 function createSessionId(): string {
   return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -174,6 +177,9 @@ function scheduleCleanup(): void {
 }
 
 function handlePopState(event: PopStateEvent): void {
+  if (processedPopStateEvents.has(event)) return;
+  processedPopStateEvents.add(event);
+
   const nextHref = getCurrentHref();
   const nextDepth = readMarkerDepth(event.state ?? window.history.state);
   const prevDepth = lastKnownDepth;
@@ -188,7 +194,7 @@ function handlePopState(event: PopStateEvent): void {
     if (programmaticBackInFlight === 0) {
       clearProgrammaticGuard();
     }
-    lastHandledPopStateEvent = event;
+    handledPopStateEvents.add(event);
     if (nextDepth > stack.length && nextHref === prevHref) {
       scheduleCleanup();
     }
@@ -198,7 +204,7 @@ function handlePopState(event: PopStateEvent): void {
   // 2. 当前存在已打开弹窗，且这是一次返回（深度减小）
   if (stack.length > 0 && nextDepth < prevDepth) {
     cancelScheduledCleanup();
-    lastHandledPopStateEvent = event;
+    handledPopStateEvents.add(event);
 
     const targetCount = Math.max(0, nextDepth);
     const toClose: ModalEntry[] = [];
@@ -230,7 +236,7 @@ function handlePopState(event: PopStateEvent): void {
     nextHref === prevHref
   ) {
     cancelScheduledCleanup();
-    lastHandledPopStateEvent = event;
+    handledPopStateEvents.add(event);
     if (!passThroughInFlight) {
       passThroughInFlight = true;
       if (passThroughTimer !== null) clearTimeout(passThroughTimer);
@@ -286,7 +292,7 @@ function ensureInitialized(): void {
   initialized = true;
   lastKnownHref = getCurrentHref();
   lastKnownDepth = readMarkerDepth(window.history.state);
-  // 使用捕获阶段，确保早于 TopProgressBar 等冒泡阶段的 popstate 监听器执行
+  // 注册全局 popstate 监听器（配合 isModalBackPopState 的幂等消费，不依赖注册顺序）
   window.addEventListener('popstate', handlePopState, true);
   document.addEventListener('click', handleDocumentClick, true);
   window.addEventListener('pagehide', handlePageHide);
@@ -318,10 +324,21 @@ export function syncModalBackHistoryState(): void {
 /**
  * 判断某个 popstate 事件是否已被弹窗返回栈拦截处理（关闭弹窗或清理哨兵）。
  * 用于避免 TopProgressBar 等监听器在关闭弹窗时误触发顶部加载条或重置滚动。
+ *
+ * 注意：真实浏览器中 window 自身的 popstate 属于 AT_TARGET 阶段，监听器按注册顺序执行
+ * （而非 capture 优先于 bubble）。因此这里在事件尚未被 handlePopState 处理时主动幂等消费，
+ * 确保即使调用方比弹窗返回栈更早注册监听器，也能准确判断且不会重复关闭弹窗。
  */
 export function isModalBackPopState(event?: Event | null): boolean {
   if (!event) return false;
-  return lastHandledPopStateEvent === event;
+  if (
+    initialized &&
+    event.type === 'popstate' &&
+    !processedPopStateEvents.has(event)
+  ) {
+    handlePopState(event as PopStateEvent);
+  }
+  return handledPopStateEvents.has(event);
 }
 
 /**
@@ -396,5 +413,6 @@ export function __resetModalBackStackForTests(): void {
   programmaticBackInFlight = 0;
   passThroughInFlight = false;
   navSuppressUntil = 0;
-  lastHandledPopStateEvent = null;
+  processedPopStateEvents = new WeakSet<Event>();
+  handledPopStateEvents = new WeakSet<Event>();
 }

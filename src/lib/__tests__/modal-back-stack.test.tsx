@@ -493,4 +493,50 @@ describe('modal-back-stack', () => {
     expect(mockHistory.index).toBe(0);
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it('identifies modal popstate even when an external listener runs BEFORE modal-back-stack', () => {
+    const onClose = jest.fn();
+    const earlyResults: boolean[] = [];
+    const lateResults: boolean[] = [];
+
+    // Register a capture listener BEFORE modal-back-stack initializes so it is guaranteed
+    // to execute earlier (reproducing real browsers where AT_TARGET listeners run in registration order)
+    const earlyListener = (e: PopStateEvent) => {
+      earlyResults.push(isModalBackPopState(e));
+    };
+    const lateListener = (e: PopStateEvent) => {
+      lateResults.push(isModalBackPopState(e));
+    };
+    window.addEventListener('popstate', earlyListener, true);
+
+    const un = registerModalBack(onClose);
+    window.addEventListener('popstate', lateListener);
+
+    // 1. User swipes back to close modal
+    window.history.back();
+    expect(earlyResults).toEqual([true]);
+    expect(lateResults).toEqual([true]);
+    // Must only close once even though both earlyListener and modal-back-stack saw the event
+    expect(onClose).toHaveBeenCalledTimes(1);
+    un();
+
+    // 2. Programmatic UI close triggers delayed cleanup history.go(-1)
+    const onClose2 = jest.fn();
+    const un2 = registerModalBack(onClose2);
+    un2();
+    jest.advanceTimersByTime(100);
+    expect(earlyResults).toEqual([true, true]);
+    expect(lateResults).toEqual([true, true]);
+    expect(onClose2).not.toHaveBeenCalled();
+
+    // 3. Normal cross-page back navigation still returns false
+    mockHistory.pushState({ __NA: true }, '', '/page-b');
+    syncModalBackHistoryState();
+    window.history.back();
+    expect(earlyResults).toEqual([true, true, false]);
+    expect(lateResults).toEqual([true, true, false]);
+
+    window.removeEventListener('popstate', earlyListener, true);
+    window.removeEventListener('popstate', lateListener);
+  });
 });
