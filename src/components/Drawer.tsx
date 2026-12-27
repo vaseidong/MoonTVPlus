@@ -4,6 +4,8 @@ import { X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
+
 interface DrawerProps {
   isOpen: boolean;
   onClose: () => void;
@@ -24,6 +26,8 @@ export default function Drawer({
   const [isVisible, setIsVisible] = useState(false);
   const [isAnimating, setIsAnimating] = useState(false);
   const [mounted, setMounted] = useState(false);
+
+  useModalBackHandler(isOpen, onClose);
 
   useEffect(() => {
     setMounted(true);

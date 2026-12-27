@@ -30,6 +30,7 @@ import Toast, { ToastProps } from '@/components/Toast';
 import LyricsPiPWindow from '@/components/LyricsPiPWindow';
 import MusicEmpty from '@/components/music/MusicEmpty';
 import MusicSidebarDrawer from '@/components/music/MusicSidebarDrawer';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import {
   MUSIC_ART_BROKEN,
   MUSIC_COUNT,
@@ -477,6 +478,17 @@ export default function MusicClient({ children: _children }: { children?: React.
 
   // PiP 相关状态
   const [showPiPLyrics, setShowPiPLyrics] = useState(false);
+
+  useModalBackHandler(Boolean(showLyrics && currentSong), () =>
+    setShowLyrics(false)
+  );
+  useModalBackHandler(showPlaylist, () => setShowPlaylist(false));
+  useModalBackHandler(showSleepTimerMenu, () => setShowSleepTimerMenu(false));
+  useModalBackHandler(showAudioEffectsMenu, () =>
+    setShowAudioEffectsMenu(false)
+  );
+  useModalBackHandler(showQualityMenu, () => setShowQualityMenu(false));
+  useModalBackHandler(confirmModal.isOpen, () => confirmModal.onCancel());
   const [pipOpacity, setPipOpacity] = useState(0.9);
   const [pipMinimized, setPipMinimized] = useState(false);
   const [showSpectrum, setShowSpectrum] = useState(() => {

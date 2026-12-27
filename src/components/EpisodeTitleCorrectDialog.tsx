@@ -7,6 +7,7 @@ import Image from 'next/image';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import {
   EpisodeTitleCorrection,
   getEpisodeTitleCorrection,
@@ -51,6 +52,8 @@ export default function EpisodeTitleCorrectDialog({
   totalEpisodes,
 }: EpisodeTitleCorrectDialogProps) {
   const [correction, setCorrection] = useState<EpisodeTitleCorrection>({});
+
+  useModalBackHandler(isOpen, onClose);
 
   // TMDB 搜索相关状态
   const [searchQuery, setSearchQuery] = useState('');

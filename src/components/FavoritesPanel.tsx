@@ -14,6 +14,7 @@ import {
 } from '@/lib/db.client';
 
 import VideoCard from '@/components/VideoCard';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 
 interface FavoriteItem {
   id: string;
@@ -41,6 +42,11 @@ export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
   const [favoriteItems, setFavoriteItems] = useState<FavoriteItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
+
+  useModalBackHandler(isOpen, onClose);
+  useModalBackHandler(isOpen && showConfirmDialog, () =>
+    setShowConfirmDialog(false)
+  );
 
   // 加载收藏数据
   const loadFavorites = async () => {

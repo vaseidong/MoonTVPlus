@@ -5,6 +5,7 @@ import { Plus, ToggleLeft, ToggleRight,Trash2, X } from 'lucide-react';
 import { useEffect, useRef,useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { getEpisodeFilterConfig, saveEpisodeFilterConfig } from '@/lib/db.client';
 import { normalizeEpisodeFilterConfig } from '@/lib/episode-filter';
 import { EpisodeFilterConfig, EpisodeFilterRule } from '@/lib/types';
@@ -32,6 +33,8 @@ export default function EpisodeFilterSettings({
   const [inputKey, setInputKey] = useState(0); // 用于强制重新渲染输入框
   const inputRef = useRef<HTMLInputElement>(null); // 用于直接操作输入框 DOM
   const [mounted, setMounted] = useState(false);
+
+  useModalBackHandler(isOpen, onClose);
 
   // 确保组件在客户端挂载后才渲染 Portal
   useEffect(() => {

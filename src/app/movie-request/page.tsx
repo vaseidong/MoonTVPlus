@@ -9,6 +9,7 @@ import { getTMDBImageUrl } from '@/lib/tmdb.client';
 import { processImageUrl } from '@/lib/utils';
 
 import PageLayout from '@/components/PageLayout';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 
 interface TMDBResult {
   id: number;
@@ -53,6 +54,11 @@ export default function MovieRequestPage() {
   const [loadingMyRequests, setLoadingMyRequests] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [isFeatureEnabled, setIsFeatureEnabled] = useState(true);
+
+  useModalBackHandler(showSeasonDialog, () => setShowSeasonDialog(false));
+  useModalBackHandler(alertModal.isOpen, () =>
+    setAlertModal((prev) => ({ ...prev, isOpen: false }))
+  );
 
   // 检查求片功能是否启用
   useEffect(() => {

@@ -27,6 +27,11 @@ import { cleanEpisodeDisplayName } from '@/lib/danmaku/format';
 import { seriesEpisodeNames } from '@/lib/danmaku/match';
 import type { DanmakuSettings } from '@/lib/danmaku/types';
 import { useEpisodeDanmaku } from '@/hooks/useEpisodeDanmaku';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
+import {
+  getPreservedModalHistoryState,
+  registerModalBack,
+} from '@/lib/modal-back-stack';
 import type { EpisodeTitleCorrection } from '@/lib/episode-title-correction';
 import {
   EPISODE_TITLE_CORRECTION_EVENT,
@@ -426,6 +431,11 @@ function PlayPageClient() {
 
   // 大屏设备检测（判断选集面板是否在右侧）
   const [isLargeScreen, setIsLargeScreen] = useState(false);
+
+  useModalBackHandler(showShortcutDialog, () => setShowShortcutDialog(false));
+  useModalBackHandler(showPansouDialog && !isLargeScreen, () =>
+    setShowPansouDialog(false)
+  );
 
   // 检测是否为大屏设备
   useEffect(() => {
@@ -5654,7 +5664,11 @@ function PlayPageClient() {
         newUrl.searchParams.set('id', currentId);
         newUrl.searchParams.delete('prefer');
         newUrl.searchParams.delete('fileName');
-        window.history.replaceState({}, '', newUrl.toString());
+        window.history.replaceState(
+          getPreservedModalHistoryState(),
+          '',
+          newUrl.toString()
+        );
 
         setLoadingStage('ready');
         setLoadingMessage('✨ 准备就绪，即将开始播放...');
@@ -5975,7 +5989,11 @@ function PlayPageClient() {
       if (detailData.metadataSource !== 'file') {
         newUrl.searchParams.delete('fileName');
       }
-      window.history.replaceState({}, '', newUrl.toString());
+      window.history.replaceState(
+        getPreservedModalHistoryState(),
+        '',
+        newUrl.toString()
+      );
 
       setLoadingStage('ready');
       setLoadingMessage('✨ 准备就绪，即将开始播放...');
@@ -6385,7 +6403,11 @@ function PlayPageClient() {
         varietyMediaPending.current = true;
       }
       if (newUrl.searchParams.has('episode')) newUrl.searchParams.set('episode', String(targetIndex + 1));
-      window.history.replaceState({}, '', newUrl.toString());
+      window.history.replaceState(
+        getPreservedModalHistoryState(),
+        '',
+        newUrl.toString()
+      );
       setVideoTitle(finalTitle);
       setVideoYear(newDetail.year);
       setVideoCover(finalCover);
@@ -6517,7 +6539,11 @@ function PlayPageClient() {
       // URL 带上网选线路，分享/刷新都从这条线路进
       const newUrl = new URL(window.location.href);
       newUrl.searchParams.set('line', lineInfo.name);
-      window.history.replaceState({}, '', newUrl.toString());
+      window.history.replaceState(
+        getPreservedModalHistoryState(),
+        '',
+        newUrl.toString()
+      );
 
       // 立即把线路写进播放记录：选集沿用原记录，只换线路
       try {
@@ -6657,7 +6683,11 @@ function PlayPageClient() {
     const url = new URL(window.location.href);
     if (url.searchParams.has('episode')) {
       url.searchParams.set('episode', String(episodeNumber + 1));
-      window.history.replaceState({}, '', url.toString());
+      window.history.replaceState(
+        getPreservedModalHistoryState(),
+        '',
+        url.toString()
+      );
     }
     setCurrentEpisodeIndex(episodeNumber);
   };
@@ -8398,7 +8428,13 @@ function PlayPageClient() {
               `;
 
                 document.body.appendChild(dialog);
-                const closeDialog = () => dialog.remove();
+                let unregisterBack: (() => void) | null = null;
+                const closeDialog = () => {
+                  unregisterBack?.();
+                  unregisterBack = null;
+                  dialog.remove();
+                };
+                unregisterBack = registerModalBack(closeDialog);
                 dialog.querySelector('.ios-fullscreen-dialog-close')?.addEventListener('click', closeDialog);
 
                 dialog.addEventListener('click', (e) => {

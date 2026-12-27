@@ -1,5 +1,6 @@
 import { ArrowLeft, Disc3, Heart, ListMusic, Search, X } from 'lucide-react';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { cn } from '@/lib/cn';
 import type { MusicSource } from '@/lib/music/types';
 
@@ -43,6 +44,8 @@ export default function MusicSidebarDrawer({
   onClose,
   onNavigate,
 }: MusicSidebarDrawerProps) {
+  useModalBackHandler(isOpen, onClose);
+
   if (!isOpen) return null;
 
   const navigate = (href: string) => {

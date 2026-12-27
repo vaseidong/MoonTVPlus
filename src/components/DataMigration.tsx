@@ -5,6 +5,8 @@ import { AlertCircle, AlertTriangle, CheckCircle, Download, FileCheck, Lock, Upl
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
+
 interface DataMigrationProps {
   onRefreshConfig?: () => Promise<void>;
 }
@@ -35,6 +37,8 @@ const AlertModal = ({
   timer
 }: AlertModalProps) => {
   const [isVisible, setIsVisible] = useState(false);
+
+  useModalBackHandler(isOpen, onClose);
 
   // 控制动画状态
   useEffect(() => {

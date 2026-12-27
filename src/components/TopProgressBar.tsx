@@ -1,8 +1,14 @@
 'use client';
 
-import { usePathname, useRouter,useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import NProgress from 'nprogress';
 import { useEffect, useRef } from 'react';
+
+import {
+  isModalBackPopState,
+  notifyModalBackNavigationStarted,
+  syncModalBackHistoryState,
+} from '@/lib/modal-back-stack';
 
 // 创建全局钩子来拦截 router
 let globalRouterRef: any = null;
@@ -33,6 +39,7 @@ export default function TopProgressBar() {
 
     // 拦截 router.push
     router.push = function (...args: Parameters<typeof originalPush>) {
+      notifyModalBackNavigationStarted();
       const targetUrl = args[0] as string;
       const targetPathname = new URL(targetUrl, window.location.href).pathname;
       const currentPathname = window.location.pathname;
@@ -48,6 +55,7 @@ export default function TopProgressBar() {
 
     // 拦截 router.replace
     router.replace = function (...args: Parameters<typeof originalReplace>) {
+      notifyModalBackNavigationStarted();
       const targetUrl = args[0] as string;
       const targetPathname = new URL(targetUrl, window.location.href).pathname;
       const currentPathname = window.location.pathname;
@@ -63,6 +71,7 @@ export default function TopProgressBar() {
 
     // 拦截 router.back
     router.back = function () {
+      notifyModalBackNavigationStarted();
       isNavigatingRef.current = true;
       NProgress.start();
       return originalBack.apply(this);
@@ -70,6 +79,7 @@ export default function TopProgressBar() {
 
     // 拦截 router.forward
     router.forward = function () {
+      notifyModalBackNavigationStarted();
       isNavigatingRef.current = true;
       NProgress.start();
       return originalForward.apply(this);
@@ -101,7 +111,10 @@ export default function TopProgressBar() {
     };
 
     // 监听浏览器前进后退按钮
-    const handlePopState = () => {
+    const handlePopState = (event: PopStateEvent) => {
+      if (isModalBackPopState(event)) {
+        return;
+      }
       isNavigatingRef.current = true;
       NProgress.start();
     };
@@ -124,6 +137,7 @@ export default function TopProgressBar() {
   }, [router]);
 
   useEffect(() => {
+    syncModalBackHistoryState();
     // 仅在页面路径变化时结束进度条，参数变化不触发
     if (isNavigatingRef.current) {
       NProgress.done();

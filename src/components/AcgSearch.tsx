@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import CapsuleSwitch from '@/components/CapsuleSwitch';
 import OpenListSourceSelect from '@/components/OpenListSourceSelect';
 import Toast, { ToastProps } from '@/components/Toast';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 
 interface AcgSearchItem {
   title: string;
@@ -130,6 +131,15 @@ export default function AcgSearch({
   const [downloadTool, setDownloadTool] = useState<DownloadTool>('aria2');
   const [downloadSource, setDownloadSource] = useState('');
   const [downloadPath, setDownloadPath] = useState('');
+
+  useModalBackHandler(showNameDialog, () => {
+    setShowNameDialog(false);
+    setSelectedItem(null);
+    setCustomName('');
+    setDownloadTool('aria2');
+    setDownloadSource('');
+    setDownloadPath('');
+  });
   const [toast, setToast] = useState<ToastProps | null>(null);
   const [healthMap, setHealthMap] = useState<Record<string, MagnetHealthView>>(
     {}

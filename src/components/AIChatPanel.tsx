@@ -2,6 +2,7 @@
 'use client';
 
 import { useSearchSession } from '@/hooks/use-search-session';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { Bot, Loader2, RefreshCw, Send, Sparkles, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -252,6 +253,7 @@ export default function AIChatPanel({
   drawerWidth = 'w-full md:w-[25%]',
 }: AIChatPanelProps) {
   const pathname = usePathname();
+  useModalBackHandler(isOpen, onClose);
 
   // 使用 useMemo 稳定 storage key，只在实际内容变化时才改变
   const storageKey = useMemo(() => {

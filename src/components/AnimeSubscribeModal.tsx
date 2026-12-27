@@ -22,6 +22,7 @@ import {
 } from '@/lib/anime-filter-presets';
 
 import OpenListPathInput from '@/components/OpenListPathInput';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { MAIN_SOURCE_NAME } from '@/lib/openlist-sources';
 import { type EpisodeTestResult } from '@/types/anime-subscription';
 
@@ -48,6 +49,8 @@ export default function AnimeSubscribeModal({
   onSuccess,
 }: AnimeSubscribeModalProps) {
   const [visible, setVisible] = useState(false);
+
+  useModalBackHandler(isOpen, onClose);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [recognizing, setRecognizing] = useState(false);

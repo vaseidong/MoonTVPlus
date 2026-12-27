@@ -3,6 +3,8 @@
 import { LucideIcon, Monitor, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
+
 interface DeviceItem {
   tokenId: string;
   deviceInfo: string;
@@ -34,6 +36,8 @@ export function DeviceManagementPanel({
   onRevokeAllDevices,
   getDeviceIcon,
 }: DeviceManagementPanelProps) {
+  useModalBackHandler(isOpen && mounted, onClose);
+
   if (!isOpen || !mounted) return null;
 
   return createPortal(

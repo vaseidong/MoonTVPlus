@@ -16,6 +16,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import { TVBOX_LIVE_RELAY_PATH } from '@/lib/tvbox-live.shared';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { useTVFavorite } from '@/hooks/useTVFavorite';
 
 import { scrollTVPlayerControlIntoView } from '@/components/tv/player/focus';
@@ -152,6 +153,8 @@ function TVLivePlayClient() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showPanel, setShowPanel] = useState(false);
+
+  useModalBackHandler(showPanel, () => setShowPanel(false));
   const [selectedGroup, setSelectedGroup] = useState('');
   const [query, setQuery] = useState('');
   const [digitBuffer, setDigitBuffer] = useState('');

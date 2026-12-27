@@ -31,6 +31,7 @@ import {
   READER_TOOLTIP,
 } from '@/components/media/library';
 import ProxyImage from '@/components/ProxyImage';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 
 type ReadMode = 'single' | 'double' | 'vertical' | 'horizontal';
 type ScaleMode = 'fit' | 'original';
@@ -153,6 +154,11 @@ export default function MangaReadPage() {
   const [showChapterComplete, setShowChapterComplete] = useState(false);
   const [jumpDialogOpen, setJumpDialogOpen] = useState(false);
   const [jumpValue, setJumpValue] = useState('');
+
+  useModalBackHandler(settingsOpen, () => setSettingsOpen(false));
+  useModalBackHandler(chapterListOpen, () => setChapterListOpen(false));
+  useModalBackHandler(showChapterComplete, () => setShowChapterComplete(false));
+  useModalBackHandler(jumpDialogOpen, () => setJumpDialogOpen(false));
 
   const verticalPageRefs = useRef<Array<HTMLDivElement | null>>([]);
   const horizontalContainerRef = useRef<HTMLDivElement | null>(null);

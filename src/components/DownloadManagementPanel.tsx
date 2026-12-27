@@ -12,6 +12,7 @@ import {
   deleteIndexedDBVideoCacheByEpisode,
 } from '@/lib/indexeddb-video-cache';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface DownloadManagementPanelProps {
@@ -43,6 +44,8 @@ export function DownloadManagementPanel({
   const [isExporting, setIsExporting] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
+
+  useModalBackHandler(isOpen && mounted, onClose);
 
   useEffect(() => {
     setMounted(true);

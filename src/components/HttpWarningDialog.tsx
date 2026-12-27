@@ -4,6 +4,7 @@ import { AlertTriangle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { getAuthInfoFromBrowserCookie } from '@/lib/auth';
 
 interface HttpWarningDialogProps {
@@ -57,6 +58,8 @@ export default function HttpWarningDialog({ onClose }: HttpWarningDialogProps) {
       onClose();
     }, 300);
   };
+
+  useModalBackHandler(shouldShow, handleClose);
 
   // 如果不需要显示，直接返回 null
   if (!shouldShow) return null;

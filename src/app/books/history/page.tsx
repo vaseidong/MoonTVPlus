@@ -13,6 +13,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import {
   deleteBookReadRecord,
   getAllBookReadRecords,
@@ -97,6 +98,13 @@ export default function BookHistoryPage() {
     key?: string;
     title?: string;
   } | null>(null);
+
+  useModalBackHandler(cacheModalOpen && mounted, () =>
+    setCacheModalOpen(false)
+  );
+  useModalBackHandler(Boolean(confirmAction) && mounted, () =>
+    setConfirmAction(null)
+  );
 
   useEffect(() => {
     setMounted(true);

@@ -18,6 +18,7 @@ import { PansouLink, PansouSearchResult } from '@/lib/pansou.client';
 
 import OpenListSourceSelect from '@/components/OpenListSourceSelect';
 import Toast, { ToastProps } from '@/components/Toast';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 
 interface PansouSearchProps {
   keyword: string;
@@ -473,6 +474,8 @@ export default function PansouSearch({
     setDownloadSource('');
     setDownloadPath('');
   };
+
+  useModalBackHandler(showNameDialog, handleCloseDownloadDialog);
 
   const handleConfirmDownload = async () => {
     if (!selectedDownloadLink || !customName.trim()) {

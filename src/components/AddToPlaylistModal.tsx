@@ -3,6 +3,8 @@
 
 import { useEffect, useState } from 'react';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
+
 interface Song {
   id: string;
   name: string;
@@ -101,6 +103,8 @@ export default function AddToPlaylistModal({
   const [newPlaylistDescription, setNewPlaylistDescription] = useState('');
   const [creating, setCreating] = useState(false);
   const [addingToPlaylistId, setAddingToPlaylistId] = useState<string | null>(null); // 正在添加的歌单ID
+
+  useModalBackHandler(isOpen, onClose);
 
   // 加载用户的歌单列表
   useEffect(() => {

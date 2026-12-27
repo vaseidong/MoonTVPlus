@@ -8,6 +8,7 @@ import CoverCard from '@/components/music/CoverCard';
 import MusicEmpty, { MusicCardGridSkeleton } from '@/components/music/MusicEmpty';
 import MusicPage from '@/components/music/MusicPage';
 import MusicSwitch from '@/components/music/MusicSwitch';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import {
   MUSIC_COVER_GRID,
   MUSIC_GHOST_BUTTON,
@@ -97,6 +98,8 @@ export default function MusicSongListsPage() {
   const page = Number(searchParams.get('page') || '1');
 
   const [showTagMenu, setShowTagMenu] = useState(false);
+
+  useModalBackHandler(showTagMenu, () => setShowTagMenu(false));
   const [groups, setGroups] = useState<SongListGroup[]>([]);
   const [hotTags, setHotTags] = useState<SongListTag[]>([]);
   const [songLists, setSongLists] = useState<SongListItem[]>([]);

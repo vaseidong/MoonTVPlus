@@ -4,6 +4,7 @@
 import { AlertCircle,Check, Copy,Info, Link, LogOut, Maximize2, MessageCircle, Mic, MicOff, Minimize2, Send, Smile, Users, Volume2, VolumeX, X, XCircle } from 'lucide-react';
 import { useEffect, useRef,useState } from 'react';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { useVoiceChat } from '@/hooks/useVoiceChat';
 
 import { useWatchRoomContextSafe } from '@/components/WatchRoomProvider';
@@ -29,6 +30,14 @@ export default function ChatFloatingWindow() {
   const [isMicEnabled, setIsMicEnabled] = useState(false);
   const [isSpeakerEnabled, setIsSpeakerEnabled] = useState(true);
   const [isReconnecting, setIsReconnecting] = useState(false);
+
+  const hasCurrentRoom = Boolean(watchRoom?.currentRoom);
+  useModalBackHandler(hasCurrentRoom && isOpen && !isMinimized && !showRoomInfo, () =>
+    setIsOpen(false)
+  );
+  useModalBackHandler(hasCurrentRoom && showRoomInfo, () =>
+    setShowRoomInfo(false)
+  );
 
   // 使用语音聊天hook
   const voiceChat = useVoiceChat({

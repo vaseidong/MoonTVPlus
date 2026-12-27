@@ -3,6 +3,8 @@
 import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
 import { X } from 'lucide-react';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
+
 const dockerRunExample = `docker run -d \\
   --name tvbox-bridge \\
   --restart unless-stopped \\
@@ -54,6 +56,8 @@ export default function TVBoxBridgeDeployDialog({
   open,
   onClose,
 }: TVBoxBridgeDeployDialogProps) {
+  useModalBackHandler(open, onClose);
+
   return (
     <Dialog open={open} onClose={onClose} className='relative z-[10000]'>
       <div className='fixed inset-0 bg-black/50' aria-hidden='true' />

@@ -3,6 +3,7 @@
 import { Check, ChevronDown } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { cn } from '@/lib/cn';
 
 import {
@@ -48,6 +49,8 @@ export default function MusicSwitch<T extends string>({
 }) {
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.key === value) || options[0];
+
+  useModalBackHandler(open, () => setOpen(false));
 
   useEffect(() => {
     if (!open) return;

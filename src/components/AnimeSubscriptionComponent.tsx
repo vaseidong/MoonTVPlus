@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import OpenListPathInput from '@/components/OpenListPathInput';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import {
   buildFilterTextFromRecognition,
   type FansubRecognition,
@@ -87,6 +88,8 @@ const AlertModal = ({
   showConfirm = false,
 }: AlertModalProps) => {
   const [isVisible, setIsVisible] = useState(false);
+
+  useModalBackHandler(isOpen, onClose);
 
   useEffect(() => {
     if (isOpen) {

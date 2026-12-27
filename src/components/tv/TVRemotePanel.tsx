@@ -20,6 +20,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import type {
   TVRemoteDevice,
   TVRemoteKey,
@@ -99,6 +100,8 @@ export default function TVRemotePanel({
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState('');
   const [text, setText] = useState('');
+
+  useModalBackHandler(isOpen && mounted, onClose);
 
   const selectedDevice =
     devices.find((device) => device.deviceId === selectedDeviceId) || null;

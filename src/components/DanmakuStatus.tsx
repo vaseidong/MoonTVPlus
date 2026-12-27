@@ -3,6 +3,8 @@
 import { type ReactNode, useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
+
 // 普通模式保留整页弹窗；全屏时让列表随播放器一起旋转、滚动。
 export function DanmakuSourceOverlay({
   target,
@@ -14,6 +16,7 @@ export function DanmakuSourceOverlay({
   children: ReactNode;
 }) {
   const [host, setHost] = useState<HTMLElement | null>(null);
+  useModalBackHandler(Boolean(onDismiss), () => onDismiss?.());
   useLayoutEffect(() => {
     if (!target) return;
     const wrap = target.parentElement?.parentElement;

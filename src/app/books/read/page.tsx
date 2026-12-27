@@ -22,6 +22,7 @@ import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { saveBookReadRecord } from '@/lib/book.db.client';
 import {
   BookChapter,
@@ -684,6 +685,12 @@ function ChapterReader({ manifest }: { manifest: BookReadManifest }) {
   >(null);
   const [ttsBarVisible, setTtsBarVisible] = useState(false);
   const [ttsPanelOpen, setTtsPanelOpen] = useState(false);
+
+  useModalBackHandler(tocOpen, () => setTocOpen(false));
+  useModalBackHandler(settingsOpen, () => setSettingsOpen(false));
+  useModalBackHandler(ttsBarVisible && ttsPanelOpen, () =>
+    setTtsPanelOpen(false)
+  );
   const [ttsCurrentTime, setTtsCurrentTime] = useState(0);
   const [ttsDuration, setTtsDuration] = useState(0);
   const [ttsSeekValue, setTtsSeekValue] = useState(0);
@@ -2058,6 +2065,12 @@ export default function BookReadPage() {
   const [ttsCurrentChapterTitle, setTtsCurrentChapterTitle] = useState('');
   const [ttsBarVisible, setTtsBarVisible] = useState(false);
   const [ttsPanelOpen, setTtsPanelOpen] = useState(false);
+
+  useModalBackHandler(tocOpen, () => setTocOpen(false));
+  useModalBackHandler(settingsOpen, () => setSettingsOpen(false));
+  useModalBackHandler(ttsBarVisible && ttsPanelOpen, () =>
+    setTtsPanelOpen(false)
+  );
   const [ttsCurrentTime, setTtsCurrentTime] = useState(0);
   const [ttsDuration, setTtsDuration] = useState(0);
   const [ttsSeekValue, setTtsSeekValue] = useState(0);

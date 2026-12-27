@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
+
 interface OfflineDownloadTask {
   id: string;
   source: string;
@@ -38,6 +40,8 @@ export function OfflineDownloadPanel({ isOpen, onClose }: OfflineDownloadPanelPr
   const [loading, setLoading] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [viewMode, setViewMode] = useState<'tasks' | 'library'>('tasks'); // 视图模式：任务列表或视频库
+
+  useModalBackHandler(isOpen && mounted, onClose);
 
   // 确保只在客户端渲染
   useEffect(() => {

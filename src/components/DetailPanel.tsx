@@ -28,6 +28,7 @@ import { processImageUrl } from '@/lib/utils';
 
 import ImageViewer from '@/components/ImageViewer';
 import ProxyImage from '@/components/ProxyImage';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 
 interface DetailPanelProps {
   isOpen: boolean;
@@ -214,6 +215,15 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
   const [currentSource, setCurrentSource] = useState<
     'douban' | 'bangumi' | 'cms' | 'tmdb'
   >('tmdb');
+
+  useModalBackHandler(isOpen, onClose);
+  useModalBackHandler(isOpen && showGallery, () => setShowGallery(false));
+  useModalBackHandler(isOpen && showEpisodeStills, () =>
+    setShowEpisodeStills(false)
+  );
+  useModalBackHandler(isOpen && showTmdbCorrection, () =>
+    setShowTmdbCorrection(false)
+  );
   const [originalSource, setOriginalSource] = useState<
     'douban' | 'bangumi' | 'cms' | 'tmdb'
   >('tmdb');

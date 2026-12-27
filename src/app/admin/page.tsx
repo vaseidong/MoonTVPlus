@@ -73,6 +73,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import {
   AdminConfig,
   AdminConfigResult,
@@ -203,6 +204,8 @@ const AlertModal = ({
   onConfirm,
 }: AlertModalProps) => {
   const [isVisible, setIsVisible] = useState(false);
+
+  useModalBackHandler(isOpen, onClose);
 
   useEffect(() => {
     if (isOpen) {
@@ -683,6 +686,61 @@ const UserConfig = ({
   const [revokingUserDevice, setRevokingUserDevice] = useState<string | null>(
     null
   );
+
+  useModalBackHandler(
+    showUserDevicesModal && Boolean(selectedDeviceUsername),
+    () => {
+      setShowUserDevicesModal(false);
+      setSelectedDeviceUsername(null);
+      setUserDevices([]);
+    }
+  );
+  useModalBackHandler(
+    showConfigureApisModal && Boolean(selectedUser),
+    () => {
+      setShowConfigureApisModal(false);
+      setSelectedUser(null);
+      setSelectedApis([]);
+    }
+  );
+  useModalBackHandler(showAddUserGroupForm, () => {
+    setShowAddUserGroupForm(false);
+    setNewUserGroup({
+      name: '',
+      enabledApis: [],
+      permissions: [...DEFAULT_GROUP_PERMISSIONS],
+    });
+  });
+  useModalBackHandler(
+    showEditUserGroupForm && Boolean(editingUserGroup),
+    () => {
+      setShowEditUserGroupForm(false);
+      setEditingUserGroup(null);
+    }
+  );
+  useModalBackHandler(
+    showConfigureUserGroupModal && Boolean(selectedUserForGroup),
+    () => {
+      setShowConfigureUserGroupModal(false);
+      setSelectedUserForGroup(null);
+      setSelectedUserGroups([]);
+    }
+  );
+  useModalBackHandler(
+    showDeleteUserGroupModal && Boolean(deletingUserGroup),
+    () => {
+      setShowDeleteUserGroupModal(false);
+      setDeletingUserGroup(null);
+    }
+  );
+  useModalBackHandler(showDeleteUserModal && Boolean(deletingUser), () => {
+    setShowDeleteUserModal(false);
+    setDeletingUser(null);
+  });
+  useModalBackHandler(showBatchUserGroupModal, () => {
+    setShowBatchUserGroupModal(false);
+    setSelectedUserGroup('');
+  });
   const trimmedUserSearch = userSearch.trim();
 
   // 当前登录用户名
@@ -3567,6 +3625,11 @@ const OpenListConfigComponent = ({
     new Set()
   );
   const [pathMetaDialogOpen, setPathMetaDialogOpen] = useState(false);
+
+  useModalBackHandler(extraSourcesDialogOpen, () =>
+    setExtraSourcesDialogOpen(false)
+  );
+  useModalBackHandler(pathMetaDialogOpen, () => setPathMetaDialogOpen(false));
   const [pathMetaExpanded, setPathMetaExpanded] = useState<Set<number>>(
     new Set()
   );
@@ -7461,6 +7524,11 @@ const VideoSourceConfig = ({
     setShowWeightModal(false);
     setWeightDraftSources([]);
   }, []);
+
+  useModalBackHandler(showSpecialSourcesModal, closeSpecialSourcesModal);
+  useModalBackHandler(showWeightModal, handleCloseWeightModal);
+  useModalBackHandler(showValidationModal, () => setShowValidationModal(false));
+  useModalBackHandler(confirmModal.isOpen, () => confirmModal.onCancel());
 
   useEffect(() => {
     if (!showWeightModal) return;
@@ -11485,6 +11553,10 @@ const SiteConfigComponent = ({
   const { alertModal, showAlert, hideAlert } = useAlertModal();
   const { isLoading, withLoading } = useLoadingState();
   const [showEnableCommentsModal, setShowEnableCommentsModal] = useState(false);
+
+  useModalBackHandler(showEnableCommentsModal, () =>
+    setShowEnableCommentsModal(false)
+  );
   const {
     preview: bangumiProxyScriptPreview,
     handleToggle: handleBangumiProxyScriptToggle,
@@ -13342,6 +13414,10 @@ const RegistrationConfigComponent = ({
   const { isLoading, withLoading } = useLoadingState();
   const [showEnableRegistrationModal, setShowEnableRegistrationModal] =
     useState(false);
+
+  useModalBackHandler(showEnableRegistrationModal, () =>
+    setShowEnableRegistrationModal(false)
+  );
   const [registrationSettings, setRegistrationSettings] = useState<{
     EnableRegistration: boolean;
     RequireRegistrationInviteCode: boolean;
@@ -14531,6 +14607,11 @@ const SuwayomiConfigComponent = ({
   const [showMangaDisclaimer, setShowMangaDisclaimer] = useState(false);
   const [mangaCountdown, setMangaCountdown] = useState(10);
 
+  useModalBackHandler(showMangaDisclaimer, () => {
+    setShowMangaDisclaimer(false);
+    setMangaCountdown(10);
+  });
+
   useEffect(() => {
     if (config?.SuwayomiConfig) {
       setEnabled(config.SuwayomiConfig.Enabled || false);
@@ -14905,6 +14986,11 @@ const OPDSConfigComponent = ({
   >([]);
   const [showBooksDisclaimer, setShowBooksDisclaimer] = useState(false);
   const [booksCountdown, setBooksCountdown] = useState(10);
+
+  useModalBackHandler(showBooksDisclaimer, () => {
+    setShowBooksDisclaimer(false);
+    setBooksCountdown(10);
+  });
 
   useEffect(() => {
     if (!config?.OPDSConfig) return;
@@ -17683,6 +17769,11 @@ const MusicConfigComponent = ({
   const [showMusicDisclaimer, setShowMusicDisclaimer] = useState(false);
   const [musicCountdown, setMusicCountdown] = useState(10);
 
+  useModalBackHandler(showMusicDisclaimer, () => {
+    setShowMusicDisclaimer(false);
+    setMusicCountdown(10);
+  });
+
   useEffect(() => {
     if (config?.MusicConfig) {
       setEnabled(config.MusicConfig.Enabled || false);
@@ -18734,6 +18825,11 @@ const WebLiveConfig = ({
   });
   const [showDisclaimerModal, setShowDisclaimerModal] = useState(false);
   const [countdown, setCountdown] = useState(10);
+
+  useModalBackHandler(showDisclaimerModal, () => {
+    setShowDisclaimerModal(false);
+    setCountdown(10);
+  });
   const [isEnabling, setIsEnabling] = useState(false);
 
   useEffect(() => {
@@ -19236,6 +19332,10 @@ function AdminPageClient() {
   const [error, setError] = useState<string | null>(null);
   const [role, setRole] = useState<'owner' | 'admin' | null>(null);
   const [showResetConfigModal, setShowResetConfigModal] = useState(false);
+
+  useModalBackHandler(showResetConfigModal, () =>
+    setShowResetConfigModal(false)
+  );
   const [expandedTabs, setExpandedTabs] = useState<{ [key: string]: boolean }>({
     viewingSources: false,
     userConfig: false,

@@ -3,6 +3,8 @@
 import { AlertTriangle, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
+
 interface ConfirmDialogProps {
   isOpen: boolean;
   title: string;
@@ -24,6 +26,8 @@ export function ConfirmDialog({
   onCancel,
   variant = 'warning',
 }: ConfirmDialogProps) {
+  useModalBackHandler(isOpen, onCancel);
+
   if (!isOpen) return null;
 
   const variantStyles = {

@@ -6,6 +6,7 @@ import { Bell, Check, Settings, Trash2, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { getAuthInfoFromBrowserCookie } from '@/lib/auth';
 import { Notification } from '@/lib/types';
 
@@ -23,6 +24,8 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
   const router = useRouter();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(false);
+
+  useModalBackHandler(isOpen, onClose);
 
   // 加载通知
   const loadNotifications = async () => {

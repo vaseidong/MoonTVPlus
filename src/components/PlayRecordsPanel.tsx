@@ -13,6 +13,7 @@ import {
 } from '@/lib/db.client';
 
 import VideoCard from '@/components/VideoCard';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 
 type PlayRecordItem = PlayRecord & {
   key: string;
@@ -45,6 +46,16 @@ export default function PlayRecordsPanel({
   const [showDeleteSelectedDialog, setShowDeleteSelectedDialog] =
     useState(false);
   const [deletingSelected, setDeletingSelected] = useState(false);
+
+  useModalBackHandler(isOpen, onClose);
+  useModalBackHandler(isOpen && showConfirmDialog, () =>
+    setShowConfirmDialog(false)
+  );
+  useModalBackHandler(
+    isOpen && showDeleteSelectedDialog,
+    () => setShowDeleteSelectedDialog(false),
+    { enabled: !deletingSelected }
+  );
 
   const loadPlayRecords = async () => {
     setLoading(true);

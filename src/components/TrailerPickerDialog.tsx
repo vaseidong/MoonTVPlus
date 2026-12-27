@@ -4,6 +4,7 @@ import { ExternalLink, Film, Loader2, PlayCircle, Youtube, X } from 'lucide-reac
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import type { TMDBVideoItem } from '@/lib/tmdb.client';
 
 interface TrailerPickerDialogProps {
@@ -28,6 +29,8 @@ export default function TrailerPickerDialog({
   onSelect,
 }: TrailerPickerDialogProps) {
   const [mounted, setMounted] = useState(false);
+
+  useModalBackHandler(isOpen, onClose);
 
   useEffect(() => {
     setMounted(true);

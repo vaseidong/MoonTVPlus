@@ -5,6 +5,7 @@ import { Plus, ToggleLeft, ToggleRight,Trash2, X } from 'lucide-react';
 import { useEffect, useRef,useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { getDanmakuFilterConfig, saveDanmakuFilterConfig } from '@/lib/db.client';
 import { DanmakuFilterConfig, DanmakuFilterRule } from '@/lib/types';
 
@@ -30,6 +31,8 @@ export default function DanmakuFilterSettings({
   const [isAnimating, setIsAnimating] = useState(false);
   const [inputKey, setInputKey] = useState(0); // 用于强制重新渲染输入框
   const inputRef = useRef<HTMLInputElement>(null); // 用于直接操作输入框 DOM
+
+  useModalBackHandler(isOpen, onClose);
 
   // 控制动画状态
   useEffect(() => {

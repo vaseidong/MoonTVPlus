@@ -27,6 +27,8 @@ import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 're
 
 import './under.css';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
+
 import {
   deleteFavorite,
   deleteFavorites,
@@ -577,6 +579,13 @@ export default function UnderLibrary() {
     setSelectMode(false);
     setConfirmingRemove(false);
   }
+
+  useModalBackHandler(focus, () => dismissSearch(false));
+  useModalBackHandler(Boolean(panel), close);
+  useModalBackHandler(
+    Boolean(panel) && confirmingRemove && selection.length > 0,
+    () => setConfirmingRemove(false)
+  );
 
   function openCover(f: Film) {
     if (!f.cover) return;

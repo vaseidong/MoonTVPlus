@@ -3,6 +3,8 @@ import Image from 'next/image';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
+
 export interface ActionItem {
   id: string;
   label: string;
@@ -56,6 +58,8 @@ const MobileActionSheet: React.FC<MobileActionSheetProps> = ({
   const backdropPressStarted = useRef(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const actionsListRef = useRef<HTMLDivElement>(null);
+
+  useModalBackHandler(isOpen, onClose);
 
   // 操作区可滚动：有可用播放源最多显示 4 项，否则最多 6 项
   const hasPlaySources = Boolean(isAggregate && sources && sources.length > 0);

@@ -3,6 +3,8 @@
 import { Bell, KeyRound, Monitor, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
+
 interface PersonalCenterPanelProps {
   isOpen: boolean;
   mounted: boolean;
@@ -34,6 +36,8 @@ export function PersonalCenterPanel({
   onOpenDeviceManagement,
   onOpenChangePassword,
 }: PersonalCenterPanelProps) {
+  useModalBackHandler(isOpen && mounted, onClose);
+
   if (!isOpen || !mounted) return null;
 
   return createPortal(

@@ -7,6 +7,7 @@ import Image from 'next/image';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { getTMDBImageUrl } from '@/lib/tmdb.search';
 import { processImageUrl } from '@/lib/utils';
 
@@ -70,6 +71,8 @@ export default function CorrectDialog({
   const [results, setResults] = useState<TMDBResult[]>([]);
   const [error, setError] = useState('');
   const [correcting, setCorrecting] = useState(false);
+
+  useModalBackHandler(isOpen, onClose);
 
   // 季度选择相关状态
   const [selectedResult, setSelectedResult] = useState<TMDBResult | null>(null);

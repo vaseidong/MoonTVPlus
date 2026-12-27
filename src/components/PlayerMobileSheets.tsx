@@ -12,6 +12,7 @@ import {
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import type { DanmakuSettings } from '@/lib/danmaku/types';
 import { normalizeStoredSeconds } from '@/lib/player-seek-settings';
 
@@ -42,6 +43,7 @@ function SheetShell({
   footer?: React.ReactNode;
 }) {
   useSheetEsc(isOpen, onClose);
+  useModalBackHandler(isOpen, onClose);
   if (!isOpen || typeof document === 'undefined') return null;
 
   return createPortal(

@@ -2,6 +2,8 @@
 
 import React, { useMemo,useState } from 'react';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
+
 interface DownloadEpisodeSelectorProps {
   /** 是否显示弹窗 */
   isOpen: boolean;
@@ -44,6 +46,8 @@ const DownloadEpisodeSelector: React.FC<DownloadEpisodeSelectorProps> = ({
 
   // 离线下载模式
   const [offlineMode, setOfflineMode] = useState(false);
+
+  useModalBackHandler(isOpen, onClose);
 
   // 每页显示的集数
   const episodesPerPage = 50;

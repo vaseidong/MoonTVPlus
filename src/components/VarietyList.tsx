@@ -3,6 +3,7 @@
 import { ArrowDownUp, Check, Settings, X } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import type { SearchResult } from '@/lib/types';
 import type { VarietyGroup, VarietyRow } from '@/lib/variety';
 import { varietyGroups, varietyRows } from '@/lib/variety';
@@ -90,6 +91,7 @@ export function VarietyPicker({ target, original, finish }: VarietyPrompt) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [group, setGroup] = useState<VarietyGroup>('全部');
   const rows = useMemo(() => varietyRows(target), [target]);
+  useModalBackHandler(true, () => finish(null));
   useEffect(() => {
     const el = dialog.current;
     el?.showModal();

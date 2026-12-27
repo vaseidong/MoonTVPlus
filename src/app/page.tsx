@@ -40,6 +40,7 @@ import ScrollableRow from '@/components/ScrollableRow';
 import { useSite } from '@/components/SiteProvider';
 import Toast, { ToastProps } from '@/components/Toast';
 import VideoCard from '@/components/VideoCard';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 
 type HomeModuleId =
   | 'hotMovies'
@@ -670,6 +671,13 @@ function HomeClient() {
     setShowAnnouncement(false);
     localStorage.setItem('hasSeenAnnouncement', announcementText);
   };
+
+  useModalBackHandler(mounted && showAnnouncement, () =>
+    handleCloseAnnouncement(announcement || '')
+  );
+  useModalBackHandler(mounted && showDirectPlayDialog, () =>
+    setShowDirectPlayDialog(false)
+  );
 
   const renderRetryBanner = (moduleId: HomeModuleId) => (
     <div className='flex items-center justify-between rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted'>

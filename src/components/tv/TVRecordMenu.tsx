@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { isTVRemoteMenuKey } from '@/lib/tv-remote-core';
 
 import { TVItem } from './types';
@@ -27,6 +28,8 @@ export default function TVRecordMenu({
   const handledEventsRef = useRef(new WeakSet<KeyboardEvent>());
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
+
+  useModalBackHandler(true, () => onClose(), { enabled: !deleting });
 
   if (openingEvent) handledEventsRef.current.add(openingEvent);
 

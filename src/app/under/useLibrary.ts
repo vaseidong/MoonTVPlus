@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { getAuthInfoFromBrowserCookie } from '@/lib/auth';
+import { isModalBackPopState } from '@/lib/modal-back-stack';
 import {
   Favorite,
   fetchWithAuth,
@@ -249,7 +250,8 @@ export function useLibrary(initial: string) {
     requestAnimationFrame(() => scroll(term ? 0 : home.current));
   }
   useEffect(() => {
-    const onPopState = () => {
+    const onPopState = (event: PopStateEvent) => {
+      if (isModalBackPopState(event)) return;
       const nextQ = (
         new URLSearchParams(window.location.search).get('q') || ''
       )

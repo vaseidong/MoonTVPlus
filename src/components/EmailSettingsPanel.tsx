@@ -4,6 +4,8 @@ import { Bell, Info, Mail, MonitorSmartphone, Send, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useState } from 'react';
 
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
+
 interface EmailSettingsPanelProps {
   isOpen: boolean;
   mounted: boolean;
@@ -97,9 +99,11 @@ export function EmailSettingsPanel({
   statusMessage,
   statusType,
 }: EmailSettingsPanelProps) {
-  if (!isOpen || !mounted) return null;
-
   const [notificationTab, setNotificationTab] = useState<NotificationTab>('email');
+
+  useModalBackHandler(isOpen && mounted, onClose);
+
+  if (!isOpen || !mounted) return null;
 
   const pushDisabled =
     emailSettingsSaving ||

@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import ProxyImage from '@/components/ProxyImage';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 
 interface ImageViewerProps {
   isOpen: boolean;
@@ -52,6 +53,8 @@ const ImageViewer: React.FC<ImageViewerProps> = ({
   const [mounted, setMounted] = useState(false);
   const [view, setView] = useState<ViewState>(INITIAL_VIEW);
   const [isInteracting, setIsInteracting] = useState(false);
+
+  useModalBackHandler(isOpen, onClose);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const imgWrapRef = useRef<HTMLDivElement>(null);

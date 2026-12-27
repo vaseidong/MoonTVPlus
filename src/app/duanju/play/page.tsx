@@ -14,6 +14,7 @@ import React, {
 import DownloadEpisodeSelector from '@/components/DownloadEpisodeSelector';
 import { useWatchRoomContextSafe } from '@/components/WatchRoomProvider';
 import { useDownload } from '@/contexts/DownloadContext';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import {
   deleteFavorite,
   generateStorageKey,
@@ -641,6 +642,9 @@ function DuanjuPlayClient() {
   const [speedsOpen, setSpeedsOpen] = useState(false);
   const [drawer, setDrawer] = useState<'' | 'ep' | 'src' | 'detail'>('');
   const [dlOpen, setDlOpen] = useState(false);
+
+  useModalBackHandler(menuOpen, () => setMenuOpen(false));
+  useModalBackHandler(Boolean(drawer), () => setDrawer(''));
   const [toast, setToast] = useState('');
 
   const [time, setTime] = useState(0);

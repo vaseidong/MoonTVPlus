@@ -5,6 +5,7 @@ import React, { useMemo, useState } from 'react';
 import { M3U8DownloadTask, M3U8SegmentLogStatus } from '@/lib/m3u8-downloader';
 
 import { useDownload } from '@/contexts/DownloadContext';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 
 export function DownloadPanel() {
   const { tasks, showDownloadPanel, setShowDownloadPanel, startTask, pauseTask, cancelTask, retryFailedSegments, getProgress } = useDownload();
@@ -14,6 +15,11 @@ export function DownloadPanel() {
   const logTask = useMemo(
     () => tasks.find((task) => task.id === logTaskId) || null,
     [logTaskId, tasks]
+  );
+
+  useModalBackHandler(showDownloadPanel, () => setShowDownloadPanel(false));
+  useModalBackHandler(showDownloadPanel && Boolean(logTask), () =>
+    setLogTaskId(null)
   );
 
   const filteredLogs = useMemo(() => {

@@ -50,6 +50,7 @@ import { clearBangumiImageFallbackCache } from '@/lib/utils';
 import { CURRENT_VERSION } from '@/lib/version';
 import { UpdateStatus } from '@/lib/version_check';
 import { useBangumiProxyScript } from '@/hooks/useBangumiProxyScript';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 
 import { DeviceManagementPanel } from './DeviceManagementPanel';
 import { DownloadManagementPanel } from './DownloadManagementPanel';
@@ -1734,6 +1735,26 @@ export const UserMenu: React.FC = () => {
     setIsSettingsOpen(false);
     setIsCloudBackupDropdownOpen(false);
   };
+
+  useModalBackHandler(isOpen && mounted, handleCloseMenu);
+  useModalBackHandler(isSettingsOpen && mounted, handleCloseSettings);
+  useModalBackHandler(isSubscribeOpen && mounted, () => {
+    closeTvQrScanner();
+    handleCloseSubscribe();
+  });
+  useModalBackHandler(
+    isSubscribeOpen && mounted && isTvQrScannerOpen,
+    closeTvQrScanner
+  );
+  useModalBackHandler(
+    isChangePasswordOpen && mounted,
+    handleCloseChangePassword
+  );
+  useModalBackHandler(isEcoAppsOpen && mounted, () => setIsEcoAppsOpen(false));
+  useModalBackHandler(isReportOpen && mounted, () => setIsReportOpen(false));
+  useModalBackHandler(confirmDialog.isOpen && mounted, () =>
+    setConfirmDialog((prev) => ({ ...prev, isOpen: false }))
+  );
 
   // 设置相关的处理函数
   const handleAggregateToggle = (value: boolean) => {

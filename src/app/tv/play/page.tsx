@@ -40,7 +40,9 @@ import {
   loadDanmakuDisplayState,
   saveDanmakuDisplayState,
 } from '@/lib/danmaku/api';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import { resolveDanmaku } from '@/lib/danmaku/playback';
+import { getPreservedModalHistoryState } from '@/lib/modal-back-stack';
 import {
   type PlayRecord,
   generateStorageKey,
@@ -990,6 +992,11 @@ function TVPlayClient() {
     revealPanel();
   }, [revealPanel]);
 
+  useModalBackHandler(
+    showEpisodes || showDetail || showDanmakuSettings,
+    closePlayerDialog
+  );
+
   useEffect(() => {
     if (showEpisodes || showDetail || showDanmakuSettings) return;
     const returnFocus = dialogReturnFocusRef.current;
@@ -1084,7 +1091,11 @@ function TVPlayClient() {
     if (nextParams === previousParams) return;
     manualPlaybackParamsRef.current = nextParams;
     // Next.js 会保留内部 history 状态，并把外部 URL 更新同步到 useSearchParams。
-    window.history.replaceState(null, '', nextUrl.toString());
+    window.history.replaceState(
+      getPreservedModalHistoryState(),
+      '',
+      nextUrl.toString()
+    );
   };
 
   const switchLine = (name: string) => {

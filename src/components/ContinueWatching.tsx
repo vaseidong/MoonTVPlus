@@ -16,6 +16,7 @@ import {
 import PlayRecordsPanel from '@/components/PlayRecordsPanel';
 import VideoCard from '@/components/VideoCard';
 import VirtualScrollableRow from '@/components/VirtualScrollableRow';
+import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 
 interface ContinueWatchingProps {
   className?: string;
@@ -30,6 +31,8 @@ export default function ContinueWatching({ className }: ContinueWatchingProps) {
   const [loading, setLoading] = useState(true);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [showPlayRecordsPanel, setShowPlayRecordsPanel] = useState(false);
+
+  useModalBackHandler(showConfirmDialog, () => setShowConfirmDialog(false));
 
   const updatePlayRecords = (
     allRecords: Record<string, PlayRecord>,
