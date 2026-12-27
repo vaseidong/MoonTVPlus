@@ -8,36 +8,31 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { MoonMark } from './LibraryBrand';
 import { useRouter } from 'next/navigation';
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { getDoubanDetail } from '@/lib/douban.client';
 import {
   type TMDBItem,
   getGenreNames,
   getTMDBImageUrl,
 } from '@/lib/tmdb.client';
-import { getDoubanDetail } from '@/lib/douban.client';
 
 import ProxyImage from '@/components/ProxyImage';
 
+import { MoonMark } from './LibraryBrand';
+
 interface BannerCarouselProps {
   autoPlayInterval?: number; // 自动播放间隔（毫秒）
-  delayLoad?: boolean; // 是否延迟加载（等页面加载完毕后再加载）
+  delayLoad?: boolean; // 是否延迟网络刷新（本地缓存仍立即可读）
 }
 
 type HomeBannerHeightScale = '1' | '1.5' | '2';
 
 const bannerHeightClassMap: Record<HomeBannerHeightScale, string> = {
   '1': 'h-[220px] sm:h-[280px] xl:h-[340px]',
-  '1.5': 'h-[330px] sm:h-[420px] xl:h-[510px]',
-  '2': 'h-[440px] sm:h-[560px] xl:h-[680px]',
+  '1.5': 'h-[310px] sm:h-[420px] xl:h-[510px]',
+  '2': 'h-[400px] sm:h-[560px] xl:h-[680px]',
 };
 
 const getSavedBannerHeightScale = (): HomeBannerHeightScale => {
@@ -55,6 +50,48 @@ interface BannerItem extends TMDBItem {
   genres?: string[]; // 豆瓣数据源的类型标签
 }
 
+const LOCALSTORAGE_DURATION = 24 * 60 * 60 * 1000; // 1天
+
+const getLocalStorageKey = (source: string) => {
+  return `banner_trending_cache_${source}`;
+};
+
+const readLatestBannerCache = (): {
+  data: BannerItem[] | null;
+  source: string;
+  expired: boolean;
+} => {
+  if (typeof window === 'undefined') {
+    return { data: null, source: '', expired: true };
+  }
+
+  const sources = ['TMDB', 'TX', 'Douban'];
+  let cachedData: BannerItem[] | null = null;
+  let validSource = '';
+  let cacheExpired = true;
+  let latestTimestamp = 0;
+
+  for (const source of sources) {
+    const cacheKey = getLocalStorageKey(source);
+    const cached = localStorage.getItem(cacheKey);
+    if (!cached) continue;
+
+    try {
+      const { data, timestamp } = JSON.parse(cached);
+      if (Array.isArray(data) && data.length > 0 && timestamp > latestTimestamp) {
+        cachedData = data;
+        validSource = source;
+        latestTimestamp = timestamp;
+        cacheExpired = Date.now() - timestamp > LOCALSTORAGE_DURATION;
+      }
+    } catch (e) {
+      console.error('解析轮播缓存数据失败:', e);
+    }
+  }
+
+  return { data: cachedData, source: validSource, expired: cacheExpired };
+};
+
 export default function BannerCarousel({
   autoPlayInterval = 5000,
   delayLoad = false,
@@ -62,10 +99,31 @@ export default function BannerCarousel({
   const router = useRouter();
   const [items, setItems] = useState<BannerItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [prevIndex, setPrevIndex] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [shouldLoad, setShouldLoad] = useState(!delayLoad); // 是否应该开始加载数据
+  const [canRefreshNetwork, setCanRefreshNetwork] = useState(!delayLoad);
   const [manualPause, setManualPause] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [isTouching, setIsTouching] = useState(false);
+  const [skipNextAutoPlay, setSkipNextAutoPlay] = useState(false);
+  const [isYouTubeAccessible, setIsYouTubeAccessible] = useState(false);
+  const [enableTrailers, setEnableTrailers] = useState(false);
+  const [dataSource, setDataSource] = useState<string>('');
+  const [trailersLoaded, setTrailersLoaded] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
+  const [bannerHeightScale, setBannerHeightScale] =
+    useState<HomeBannerHeightScale>('1');
+  const [isMobileView, setIsMobileView] = useState(false);
+
+  const videoRefs = useRef<Map<number, HTMLVideoElement>>(new Map());
+  const touchStartX = useRef(0);
+  const touchStartY = useRef(0);
+  const touchLastX = useRef(0);
+  const touchAxis = useRef<'x' | 'y' | null>(null);
+  const suppressClickUntilRef = useRef(0);
+  const isManualChange = useRef(false);
+
   useEffect(() => {
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const syncMotion = () => setManualPause(motion.matches);
@@ -73,33 +131,6 @@ export default function BannerCarousel({
     motion.addEventListener?.('change', syncMotion);
     return () => motion.removeEventListener?.('change', syncMotion);
   }, []);
-  const [isPaused, setIsPaused] = useState(false);
-  const [skipNextAutoPlay, setSkipNextAutoPlay] = useState(false); // 跳过下一次自动播放
-  const [isYouTubeAccessible, setIsYouTubeAccessible] = useState(false); // YouTube连通性（默认false，检查后再决定）
-  const [enableTrailers, setEnableTrailers] = useState(false); // 是否启用预告片（默认关闭）
-  const [dataSource, setDataSource] = useState<string>(''); // 当前数据源
-  const [trailersLoaded, setTrailersLoaded] = useState(false); // 预告片是否已加载
-  const [isMuted, setIsMuted] = useState(true); // 视频是否静音（默认静音）
-  const [bannerHeightScale, setBannerHeightScale] =
-    useState<HomeBannerHeightScale>('1'); // 轮播图高度倍率
-  const [isMobileView, setIsMobileView] = useState(false);
-  const [mobileTitleFontSize, setMobileTitleFontSize] = useState(30);
-  const videoRef = useRef<HTMLVideoElement>(null); // 视频元素引用
-  const videoRefs = useRef<Map<number, HTMLVideoElement>>(new Map()); // 所有视频元素的引用
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  const titleTextRef = useRef<HTMLSpanElement>(null);
-  const touchStartX = useRef(0);
-  const touchEndX = useRef(0);
-  const isManualChange = useRef(false); // 标记是否为手动切换
-
-  // LocalStorage 缓存配置
-  const LOCALSTORAGE_DURATION = 24 * 60 * 60 * 1000; // 1天
-  const currentTitle = items[currentIndex]?.title || '';
-
-  // 根据数据源获取缓存key
-  const getLocalStorageKey = (source: string) => {
-    return `banner_trending_cache_${source}`;
-  };
 
   // 跳转到播放页面
   const handlePlay = (title: string) => {
@@ -112,35 +143,37 @@ export default function BannerCarousel({
     const newMutedState = !isMuted;
     setIsMuted(newMutedState);
 
-    // 直接更新当前视频元素的静音状态
     const currentVideo = videoRefs.current.get(currentIndex);
     if (currentVideo) {
       currentVideo.muted = newMutedState;
     }
   };
 
-  // 获取图片原始URL（处理TX完整URL和TMDB路径）
-  const getImageUrl = (path: string | null) => {
-    if (!path) return '';
-    // 如果是完整URL（TX数据源或豆瓣），直接返回原始地址
-    if (path.startsWith('http://') || path.startsWith('https://')) {
-      return path;
-    }
-    // 否则使用TMDB的URL拼接原始地址
-    return getTMDBImageUrl(path, 'original');
-  };
+  // 获取合适分辨率的图片 URL：手机端用 w780/w342，桌面端用 w1280/w500，避免加载 4K 原图
+  const getImageUrl = useCallback(
+    (path: string | null, isBackdrop: boolean) => {
+      if (!path) return '';
+      if (path.startsWith('http://') || path.startsWith('https://')) {
+        return path;
+      }
+      if (isBackdrop) {
+        return getTMDBImageUrl(path, isMobileView ? 'w780' : 'w1280');
+      }
+      return getTMDBImageUrl(path, isMobileView ? 'w342' : 'w500');
+    },
+    [isMobileView]
+  );
 
   // 获取视频URL（处理豆瓣视频代理）
   const getVideoUrl = (url: string | null) => {
     if (!url) return null;
-    // 豆瓣视频直接使用服务器代理
     if (url.includes('doubanio.com')) {
       return `/api/video-proxy?url=${encodeURIComponent(url)}`;
     }
     return url;
   };
 
-  // 读取本地设置
+  // 读取本地设置与首屏缓存（立即可读，不再等 window.onload 导致首屏长时间空白）
   useEffect(() => {
     const setting = localStorage.getItem('enableTrailers');
     if (setting !== null) {
@@ -148,6 +181,13 @@ export default function BannerCarousel({
     }
 
     setBannerHeightScale(getSavedBannerHeightScale());
+
+    const cached = readLatestBannerCache();
+    if (cached.data) {
+      setItems(cached.data);
+      setDataSource(cached.source);
+      setIsLoading(false);
+    }
 
     const handleHomeModulesUpdated = () => {
       setBannerHeightScale(getSavedBannerHeightScale());
@@ -162,182 +202,128 @@ export default function BannerCarousel({
     };
   }, []);
 
-  // 检测移动端视口，用于 1x 高度下的标题自适应
+  // 检测移动端视口
   useEffect(() => {
-    const updateIsMobileView = () => {
-      setIsMobileView(window.innerWidth < 768);
-    };
-
-    updateIsMobileView();
-    window.addEventListener('resize', updateIsMobileView);
-    return () => window.removeEventListener('resize', updateIsMobileView);
+    const mql = window.matchMedia('(max-width: 767px)');
+    const syncViewport = () => setIsMobileView(mql.matches);
+    syncViewport();
+    mql.addEventListener?.('change', syncViewport);
+    return () => mql.removeEventListener?.('change', syncViewport);
   }, []);
 
-  // 手机界面且轮播图高度为 1x 时，仅在标题超过一行时自动缩小字号，不改变布局位置
-  useLayoutEffect(() => {
-    const titleElement = titleRef.current;
-    const titleTextElement = titleTextRef.current;
-    if (!titleElement || !titleTextElement) return;
-
-    if (bannerHeightScale !== '1' || !isMobileView) {
-      titleElement.style.fontSize = '';
-      setMobileTitleFontSize(30);
+  // 延迟网络刷新：仅延迟后台拉取，且设置 1.2s 兜底避免慢图片卡死 load 事件
+  useEffect(() => {
+    if (!delayLoad) {
+      setCanRefreshNetwork(true);
       return;
     }
 
-    const maxFontSize = 30;
-    const minFontSize = 12;
-    let nextFontSize = maxFontSize;
-
-    titleElement.style.fontSize = `${nextFontSize}px`;
-
-    while (
-      nextFontSize > minFontSize &&
-      titleTextElement.getClientRects().length > 1
-    ) {
-      nextFontSize -= 1;
-      titleElement.style.fontSize = `${nextFontSize}px`;
-    }
-
-    titleElement.style.fontSize = `${nextFontSize}px`;
-    setMobileTitleFontSize(nextFontSize);
-
-    return undefined;
-  }, [bannerHeightScale, currentTitle, isMobileView]);
-
-  // 延迟加载：等待页面加载完毕后再开始加载轮播图数据
-  useEffect(() => {
-    if (!delayLoad) return;
-
-    // 页面加载完毕后再开始加载
     if (document.readyState === 'complete') {
-      setShouldLoad(true);
-    } else {
-      const handleLoad = () => {
-        setShouldLoad(true);
-      };
-      window.addEventListener('load', handleLoad);
-      return () => window.removeEventListener('load', handleLoad);
+      setCanRefreshNetwork(true);
+      return;
     }
+
+    let triggered = false;
+    const trigger = () => {
+      if (triggered) return;
+      triggered = true;
+      setCanRefreshNetwork(true);
+    };
+
+    window.addEventListener('load', trigger, { once: true });
+    const fallbackTimer = window.setTimeout(trigger, 1200);
+
+    return () => {
+      window.removeEventListener('load', trigger);
+      window.clearTimeout(fallbackTimer);
+    };
   }, [delayLoad]);
 
   // 检测YouTube连通性 - 仅在启用预告片且数据源为TMDB时检测
   useEffect(() => {
-    // 如果未启用预告片或数据源不是TMDB，不进行检测
     if (!enableTrailers || dataSource !== 'TMDB') {
       setIsYouTubeAccessible(false);
       return;
     }
 
-    const checkYouTubeAccess = () => {
-      const img = document.createElement('img');
-      const timeout = setTimeout(() => {
-        img.src = '';
-        setIsYouTubeAccessible(false);
-      }, 3000);
+    const img = document.createElement('img');
+    const timeout = setTimeout(() => {
+      img.src = '';
+      setIsYouTubeAccessible(false);
+    }, 3000);
 
-      img.onload = () => {
-        clearTimeout(timeout);
-        setIsYouTubeAccessible(true);
-      };
-
-      img.onerror = () => {
-        clearTimeout(timeout);
-        setIsYouTubeAccessible(false);
-      };
-
-      // 添加随机查询参数避免缓存
-      img.src = `https://i.ytimg.com/vi/dQw4w9WgXcQ/default.jpg?t=${Date.now()}`;
+    img.onload = () => {
+      clearTimeout(timeout);
+      setIsYouTubeAccessible(true);
     };
 
-    checkYouTubeAccess();
+    img.onerror = () => {
+      clearTimeout(timeout);
+      setIsYouTubeAccessible(false);
+    };
+
+    img.src = `https://i.ytimg.com/vi/dQw4w9WgXcQ/default.jpg?t=${Date.now()}`;
+
+    return () => {
+      clearTimeout(timeout);
+      img.src = '';
+    };
   }, [enableTrailers, dataSource]);
 
-  // 获取热门内容
+  // 网络刷新热门内容（仅无缓存或缓存过期时请求）
   useEffect(() => {
-    // 如果不应该加载，直接返回
-    if (!shouldLoad) return;
+    if (!canRefreshNetwork) return;
 
+    const cached = readLatestBannerCache();
+    if (cached.data && !cached.expired) {
+      setIsLoading(false);
+      return;
+    }
+
+    let cancelled = false;
     const fetchTrending = async () => {
       try {
-        // 先尝试从所有可能的数据源缓存中读取，找到最新的缓存
-        const sources = ['TMDB', 'TX', 'Douban'];
-        let cachedData = null;
-        let validSource = null;
-        let cacheExpired = false;
-        let latestTimestamp = 0;
+        const response = await fetch('/api/tmdb/trending');
+        const result = await response.json();
+        if (cancelled) return;
 
-        // 遍历所有数据源，找到最新的缓存
-        for (const source of sources) {
-          const cacheKey = getLocalStorageKey(source);
-          const cached = localStorage.getItem(cacheKey);
+        if (result.code === 200 && Array.isArray(result.list) && result.list.length > 0) {
+          const newDataSource = result.source || 'TMDB';
+          const cacheKey = getLocalStorageKey(newDataSource);
 
-          if (cached) {
-            try {
-              const { data, timestamp } = JSON.parse(cached);
+          setItems(result.list);
+          setDataSource(newDataSource);
+          setTrailersLoaded(false);
 
-              // 选择时间戳最新的缓存
-              if (timestamp > latestTimestamp) {
-                cachedData = data;
-                validSource = source;
-                latestTimestamp = timestamp;
-                cacheExpired = Date.now() - timestamp > LOCALSTORAGE_DURATION;
-              }
-            } catch (e) {
-              console.error('解析缓存数据失败:', e);
-            }
-          }
-        }
-
-        // 乐观缓存：如果有缓存（无论是否过期），先显示缓存数据
-        if (cachedData) {
-          setItems(cachedData);
-          setDataSource(validSource || ''); // 设置数据源
-          setIsLoading(false);
-          setTrailersLoaded(false); // 重置预告片加载状态
-        }
-
-        // 如果缓存过期或没有缓存，后台更新数据
-        if (!cachedData || cacheExpired) {
-          const response = await fetch('/api/tmdb/trending');
-          const result = await response.json();
-
-          if (result.code === 200 && result.list.length > 0) {
-            const newDataSource = result.source || 'TMDB'; // 获取数据源标识
-            const cacheKey = getLocalStorageKey(newDataSource);
-
-            setItems(result.list);
-            setDataSource(newDataSource); // 设置数据源
-            setTrailersLoaded(false); // 重置预告片加载状态
-
-            // 保存到 localStorage（使用数据源特定的key）
-            try {
-              localStorage.setItem(
-                cacheKey,
-                JSON.stringify({
-                  data: result.list,
-                  timestamp: Date.now(),
-                })
-              );
-            } catch (e) {
-              // localStorage 可能已满，忽略错误
-              console.error('保存到 localStorage 失败:', e);
-            }
+          try {
+            localStorage.setItem(
+              cacheKey,
+              JSON.stringify({
+                data: result.list,
+                timestamp: Date.now(),
+              })
+            );
+          } catch (e) {
+            console.error('保存到 localStorage 失败:', e);
           }
         }
       } catch (error) {
         console.error('获取热门内容失败:', error);
       } finally {
-        setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       }
     };
 
     fetchTrending();
-  }, [shouldLoad]);
+    return () => {
+      cancelled = true;
+    };
+  }, [canRefreshNetwork]);
 
   // 前端获取豆瓣预告片
   useEffect(() => {
-    // 只有在启用预告片、数据源是豆瓣、有数据且未加载预告片时才执行
     if (
       !enableTrailers ||
       dataSource !== 'Douban' ||
@@ -347,21 +333,17 @@ export default function BannerCarousel({
       return;
     }
 
+    let cancelled = false;
     const fetchDoubanTrailers = async () => {
       try {
-        // 为每个项目获取预告片
         const itemsWithTrailers = await Promise.all(
           items.map(async (item) => {
             try {
-              // 使用统一的豆瓣详情获取函数（会根据用户配置的代理设置自动选择请求方式）
               const detail = await getDoubanDetail(item.id.toString());
-
-              // 获取预告片链接（取第一个）
               const trailerUrl =
                 detail.trailers && detail.trailers.length > 0
                   ? detail.trailers[0].video_url
                   : null;
-
               return {
                 ...item,
                 trailer_url: trailerUrl,
@@ -373,14 +355,19 @@ export default function BannerCarousel({
           })
         );
 
-        setItems(itemsWithTrailers);
-        setTrailersLoaded(true);
+        if (!cancelled) {
+          setItems(itemsWithTrailers);
+          setTrailersLoaded(true);
+        }
       } catch (error) {
         console.error('获取豆瓣预告片失败:', error);
       }
     };
 
     fetchDoubanTrailers();
+    return () => {
+      cancelled = true;
+    };
   }, [enableTrailers, dataSource, items.length, trailersLoaded]);
 
   // 切换轮播图时重置静音状态
@@ -390,110 +377,139 @@ export default function BannerCarousel({
 
   // 控制视频播放/暂停和静音状态
   useEffect(() => {
-    // 遍历所有视频元素
     videoRefs.current.forEach((video, index) => {
       if (index === currentIndex) {
-        // 当前显示的视频：播放并设置静音状态
         video.muted = isMuted;
         video.play().catch(() => {
-          // 忽略自动播放失败的错误
+          // 忽略自动播放失败
         });
       } else {
-        // 非当前显示的视频：暂停
         video.pause();
       }
     });
   }, [currentIndex, isMuted]);
 
-  // 自动播放
+  const changeSlide = useCallback((nextIndexOrUpdater: number | ((prev: number) => number)) => {
+    setCurrentIndex((prev) => {
+      const next =
+        typeof nextIndexOrUpdater === 'function'
+          ? nextIndexOrUpdater(prev)
+          : nextIndexOrUpdater;
+      if (next !== prev) {
+        setPrevIndex(prev);
+      }
+      return next;
+    });
+  }, []);
+
+  // 自动播放（触摸或聚焦时暂停）
   useEffect(() => {
-    if (!items.length || isPaused || manualPause || focused) return;
+    if (!items.length || isPaused || isTouching || manualPause || focused) {
+      return;
+    }
 
     const timer = setInterval(() => {
-      // 如果设置了跳过标志，跳过这一次自动播放
       if (skipNextAutoPlay) {
         setSkipNextAutoPlay(false);
         return;
       }
 
-      setCurrentIndex((prev) => (prev + 1) % items.length);
+      changeSlide((prev) => (prev + 1) % items.length);
     }, autoPlayInterval);
 
     return () => clearInterval(timer);
-  }, [items.length, isPaused, manualPause, focused, autoPlayInterval, skipNextAutoPlay]);
+  }, [
+    items.length,
+    isPaused,
+    isTouching,
+    manualPause,
+    focused,
+    autoPlayInterval,
+    skipNextAutoPlay,
+    changeSlide,
+  ]);
 
   const goToPrevious = useCallback(() => {
+    if (!items.length) return;
     isManualChange.current = true;
     setSkipNextAutoPlay(true);
-    setCurrentIndex((prev) => (prev - 1 + items.length) % items.length);
-    setTimeout(() => {
+    changeSlide((prev) => (prev - 1 + items.length) % items.length);
+    window.setTimeout(() => {
       isManualChange.current = false;
     }, 100);
-  }, [items.length]);
+  }, [items.length, changeSlide]);
 
   const goToNext = useCallback(() => {
+    if (!items.length) return;
     isManualChange.current = true;
     setSkipNextAutoPlay(true);
-    setCurrentIndex((prev) => (prev + 1) % items.length);
-    setTimeout(() => {
+    changeSlide((prev) => (prev + 1) % items.length);
+    window.setTimeout(() => {
       isManualChange.current = false;
     }, 100);
-  }, [items.length]);
+  }, [items.length, changeSlide]);
 
-  const goToSlide = useCallback((index: number) => {
-    isManualChange.current = true;
-    setSkipNextAutoPlay(true);
-    setCurrentIndex(index);
-    setTimeout(() => {
-      isManualChange.current = false;
-    }, 100);
-  }, []);
+  const goToSlide = useCallback(
+    (index: number) => {
+      isManualChange.current = true;
+      setSkipNextAutoPlay(true);
+      changeSlide(index);
+      window.setTimeout(() => {
+        isManualChange.current = false;
+      }, 100);
+    },
+    [changeSlide]
+  );
 
-  // 触摸事件处理
+  // 触摸事件处理：方向锁定 + 触摸暂停 + 避免横滑误触发点击
   const handleTouchStart = (e: React.TouchEvent) => {
-    // 防止在手动切换过程中触发
-    if (isManualChange.current) return;
-    touchStartX.current = e.touches[0].clientX;
-    touchEndX.current = 0; // 重置结束位置
+    if (isManualChange.current || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    touchStartX.current = touch.clientX;
+    touchStartY.current = touch.clientY;
+    touchLastX.current = touch.clientX;
+    touchAxis.current = null;
+    setIsTouching(true);
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    // 防止在手动切换过程中触发
-    if (isManualChange.current) return;
-    touchEndX.current = e.touches[0].clientX;
+    if (isManualChange.current || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    const dx = touch.clientX - touchStartX.current;
+    const dy = touch.clientY - touchStartY.current;
+    touchLastX.current = touch.clientX;
+
+    if (!touchAxis.current && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
+      touchAxis.current = Math.abs(dx) > Math.abs(dy) * 1.15 ? 'x' : 'y';
+    }
   };
 
-  const handleTouchEnd = () => {
-    // 防止在手动切换过程中触发
-    if (isManualChange.current) return;
-    if (!touchStartX.current) return;
-
-    // 如果有滑动，则执行滑动逻辑
-    if (touchEndX.current !== 0) {
-      const distance = touchStartX.current - touchEndX.current;
-      const minSwipeDistance = 50; // 最小滑动距离
-
-      if (Math.abs(distance) > minSwipeDistance) {
+  const finishTouch = (commitSwipe: boolean) => {
+    setIsTouching(false);
+    if (commitSwipe && !isManualChange.current && touchAxis.current === 'x') {
+      const distance = touchStartX.current - touchLastX.current;
+      if (Math.abs(distance) > 40) {
+        suppressClickUntilRef.current = Date.now() + 350;
         if (distance > 0) {
-          // 向左滑动，显示下一张
           goToNext();
         } else {
-          // 向右滑动，显示上一张
           goToPrevious();
         }
       }
     }
 
-    // 重置
     touchStartX.current = 0;
-    touchEndX.current = 0;
+    touchStartY.current = 0;
+    touchLastX.current = 0;
+    touchAxis.current = null;
   };
 
-  if (isLoading || !shouldLoad) {
+  if (isLoading) {
     return (
       <div
         className={`relative w-full ${bannerHeightClassMap[bannerHeightScale]} library-banner flex items-center justify-center`}
-        role='status' aria-label='正在加载推荐'
+        role='status'
+        aria-label='正在加载推荐'
       >
         <MoonMark />
       </div>
@@ -505,153 +521,176 @@ export default function BannerCarousel({
   }
 
   const currentItem = items[currentIndex];
+  const hasCurrentBackdrop = Boolean(currentItem.backdrop_path);
+  const nextSlideIndex = (currentIndex + 1) % items.length;
+  const prevSlideIndex = (currentIndex - 1 + items.length) % items.length;
 
   return (
     <div
-      className={`relative w-full ${bannerHeightClassMap[bannerHeightScale]} library-banner overflow-hidden group`}
+      className={`relative w-full ${bannerHeightClassMap[bannerHeightScale]} library-banner overflow-hidden group select-none`}
+      style={{ touchAction: 'pan-y' }}
       onFocus={() => setFocused(true)}
-      onBlur={(event) => setFocused(event.currentTarget.contains(event.relatedTarget))}
+      onBlur={(event) =>
+        setFocused(event.currentTarget.contains(event.relatedTarget))
+      }
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
+      onTouchEnd={() => finishTouch(true)}
+      onTouchCancel={() => finishTouch(false)}
       onClick={(event) => {
         if ((event.target as HTMLElement).closest('button')) return;
+        if (Date.now() < suppressClickUntilRef.current) return;
         if (window.innerWidth < 768) {
           handlePlay(currentItem.title);
         }
       }}
     >
-      {/* 背景图片或视频 */}
+      {/* 背景图片或视频：仅挂载当前项、过渡前一项与前后相邻项，避免一次性并发下载全部 10 张图 */}
       <div className='absolute inset-0'>
-        {items.map((item, index) => (
-          <div
-            key={item.id}
-            className={`absolute inset-0 transition-opacity duration-1000 ${
-              index === currentIndex ? 'opacity-100' : 'opacity-0'
-            }`}
-          >
-            {item.trailer_url && enableTrailers ? (
-              /* 显示豆瓣直链视频 */
-              <div className='absolute inset-0 overflow-hidden'>
-                <video
-                  ref={(el) => {
-                    if (el) {
-                      videoRefs.current.set(index, el);
-                    } else {
-                      videoRefs.current.delete(index);
-                    }
-                  }}
-                  src={getVideoUrl(item.trailer_url) || undefined}
-                  className='absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 min-w-full min-h-full w-auto h-auto object-cover'
-                  muted={isMuted}
-                  loop
-                  playsInline
-                  preload='metadata'
+        {items.map((item, index) => {
+          const isCurrent = index === currentIndex;
+          const shouldMountSlide =
+            isCurrent ||
+            index === prevIndex ||
+            index === nextSlideIndex ||
+            index === prevSlideIndex;
+
+          if (!shouldMountSlide) {
+            return null;
+          }
+
+          const hasBackdrop = Boolean(item.backdrop_path);
+
+          return (
+            <div
+              key={item.id}
+              className={`absolute inset-0 transition-opacity duration-700 ${
+                isCurrent ? 'opacity-100' : 'opacity-0 pointer-events-none'
+              }`}
+            >
+              {isCurrent && item.trailer_url && enableTrailers ? (
+                <div className='absolute inset-0 overflow-hidden'>
+                  <video
+                    ref={(el) => {
+                      if (el) {
+                        videoRefs.current.set(index, el);
+                      } else {
+                        videoRefs.current.delete(index);
+                      }
+                    }}
+                    src={getVideoUrl(item.trailer_url) || undefined}
+                    className='absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 min-w-full min-h-full w-auto h-auto object-cover'
+                    muted={isMuted}
+                    loop
+                    playsInline
+                    preload='metadata'
+                  />
+                </div>
+              ) : isCurrent &&
+                item.video_key &&
+                isYouTubeAccessible &&
+                enableTrailers ? (
+                <div className='absolute inset-0 overflow-hidden'>
+                  <iframe
+                    src={`https://www.youtube.com/embed/${item.video_key}?listType=playlist&autoplay=1&mute=1&controls=0&loop=1&playlist=${item.video_key}&modestbranding=1&rel=0&showinfo=0&vq=hd1080&hd=1&disablekb=1&fs=0&iv_load_policy=3`}
+                    className='absolute top-1/2 left-1/2 pointer-events-none'
+                    allow='autoplay; encrypted-media'
+                    style={{
+                      border: 'none',
+                      width: '100vw',
+                      height: '100vh',
+                      minWidth: '100%',
+                      minHeight: '100%',
+                      transform: 'translate(-50%, -50%)',
+                    }}
+                  />
+                </div>
+              ) : (
+                <ProxyImage
+                  originalSrc={getImageUrl(
+                    item.backdrop_path || item.poster_path,
+                    hasBackdrop
+                  )}
+                  alt={item.title}
+                  className={
+                    hasBackdrop
+                      ? 'absolute inset-0 h-full w-full object-cover'
+                      : 'absolute right-[4%] top-[6%] h-[88%] w-[36%] sm:w-[38%] object-contain'
+                  }
+                  loading='eager'
                 />
-              </div>
-            ) : item.video_key && isYouTubeAccessible && enableTrailers ? (
-              /* 显示YouTube视频 */
-              <div className='absolute inset-0 overflow-hidden'>
-                <iframe
-                  src={`https://www.youtube.com/embed/${item.video_key}?listType=playlist&autoplay=1&mute=1&controls=0&loop=1&playlist=${item.video_key}&modestbranding=1&rel=0&showinfo=0&vq=hd1080&hd=1&disablekb=1&fs=0&iv_load_policy=3`}
-                  className='absolute top-1/2 left-1/2 pointer-events-none'
-                  allow='autoplay; encrypted-media'
-                  style={{
-                    border: 'none',
-                    width: '100vw',
-                    height: '100vh',
-                    minWidth: '100%',
-                    minHeight: '100%',
-                    transform: 'translate(-50%, -50%)',
-                  }}
-                />
-              </div>
-            ) : (
-              /* 显示图片 */
-              <ProxyImage
-                originalSrc={getImageUrl(
-                  item.backdrop_path || item.poster_path
-                )}
-                alt={item.title}
-                className={item.backdrop_path ? 'absolute inset-0 h-full w-full object-cover' : 'absolute right-[4%] top-[6%] h-[88%] w-[38%] object-contain'}
-                loading={index === 0 ? 'eager' : 'lazy'}
-              />
-            )}
-            {/* 渐变遮罩 */}
-            <div className='absolute inset-0 bg-gradient-to-r from-[#0b121e]/95 via-[#101722]/45 to-transparent'></div>
-            <div className='absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent'></div>
-          </div>
-        ))}
+              )}
+              {/* 渐变遮罩 */}
+              <div className='absolute inset-0 bg-gradient-to-r from-[#0b121e]/95 via-[#101722]/55 to-transparent' />
+              <div className='absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent' />
+            </div>
+          );
+        })}
       </div>
 
-      {/* 内容信息 */}
-      <div className='absolute inset-0 flex items-center px-5 pb-7 sm:px-9 pointer-events-none'>
-        <div className='w-[59%] max-w-xl space-y-3'>
-          <h2
-            ref={titleRef}
-            className='line-clamp-2 break-words text-2xl md:text-3xl xl:text-4xl font-semibold text-white'
-            style={
-              isMobileView && bannerHeightScale === '1'
-                ? { fontSize: `${mobileTitleFontSize}px` }
-                : undefined
-            }
-          >
-            <span ref={titleTextRef}>{currentItem.title}</span>
+      {/* 内容信息：移动端底部对齐避让指示器，有横图时放宽内容宽度 */}
+      <div className='absolute inset-0 flex items-end sm:items-center px-4 pb-10 pt-4 sm:px-9 sm:pb-7 pointer-events-none'>
+        <div
+          className={`${
+            hasCurrentBackdrop ? 'w-full max-w-[92%] sm:w-[68%] md:w-[59%]' : 'w-[58%] sm:w-[59%]'
+          } max-w-xl space-y-2 sm:space-y-3`}
+        >
+          <h2 className='line-clamp-2 break-words text-lg sm:text-2xl md:text-3xl xl:text-4xl leading-snug font-semibold text-white'>
+            {currentItem.title}
           </h2>
 
-          <div className='inline-flex max-h-14 overflow-hidden items-center gap-2 text-xs sm:text-sm leading-none text-white/90 flex-wrap'>
+          <div className='flex max-h-7 sm:max-h-14 overflow-hidden items-center gap-1.5 sm:gap-2 text-xs sm:text-sm leading-none text-white/90 flex-wrap'>
             {currentItem.vote_average > 0 && (
               <span className='library-badge bg-brass-400 text-[#21170b] font-semibold'>
                 {currentItem.vote_average.toFixed(1)}
               </span>
             )}
-            {/* 显示标签：优先TX的tags，其次豆瓣的genres，最后TMDB的genre_ids */}
             {currentItem.tags && currentItem.tags.length > 0
-              ? currentItem.tags.slice(0, 3).map((tag, index) => (
-                  <span
-                    key={index}
-                    className='library-badge bg-white/15'
-                  >
-                    {tag}
-                  </span>
-                ))
+              ? currentItem.tags
+                  .slice(0, isMobileView ? 2 : 3)
+                  .map((tag, index) => (
+                    <span key={index} className='library-badge bg-white/15'>
+                      {tag}
+                    </span>
+                  ))
               : currentItem.genres &&
                 Array.isArray(currentItem.genres) &&
                 currentItem.genres.length > 0
-              ? /* 显示豆瓣数据源的标签 */
-                currentItem.genres.slice(0, 3).map((genre, index) => (
-                  <span
-                    key={index}
-                    className='library-badge bg-white/15'
-                  >
-                    {genre}
-                  </span>
-                ))
-              : /* 显示TMDB数据源的类型标签 */
-                getGenreNames(currentItem.genre_ids, 3).map((genre) => (
-                  <span
-                    key={genre}
-                    className='library-badge bg-white/15'
-                  >
+              ? currentItem.genres
+                  .slice(0, isMobileView ? 2 : 3)
+                  .map((genre, index) => (
+                    <span key={index} className='library-badge bg-white/15'>
+                      {genre}
+                    </span>
+                  ))
+              : getGenreNames(
+                  currentItem.genre_ids,
+                  isMobileView ? 2 : 3
+                ).map((genre) => (
+                  <span key={genre} className='library-badge bg-white/15'>
                     {genre}
                   </span>
                 ))}
             {currentItem.release_date && (
-              <span>{currentItem.release_date}</span>
+              <span className='text-[11px] sm:text-sm text-white/80'>
+                {isMobileView
+                  ? currentItem.release_date.slice(0, 4)
+                  : currentItem.release_date}
+              </span>
             )}
           </div>
 
-          {/* PC端播放按钮 */}
           <button
+            type='button'
             onClick={(e) => {
               e.stopPropagation();
               handlePlay(currentItem.title);
             }}
-            className='inline-flex h-11 items-center gap-2 px-4 bg-brass-400 hover:bg-brass-300 text-[#21170b] text-sm leading-none font-semibold rounded-[10px] transition-colors pointer-events-auto'
+            className='inline-flex h-9 sm:h-11 items-center gap-1.5 sm:gap-2 px-3.5 sm:px-4 bg-brass-400 hover:bg-brass-300 active:scale-95 text-[#21170b] text-xs sm:text-sm leading-none font-semibold rounded-[10px] transition-all pointer-events-auto'
           >
-            <Play className='w-4 h-4 fill-current' />
+            <Play className='w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current' />
             立即播放
           </button>
 
@@ -665,14 +704,22 @@ export default function BannerCarousel({
 
       {/* 左右切换按钮 - 只在桌面端显示 */}
       <button
-        onClick={goToPrevious}
+        type='button'
+        onClick={(e) => {
+          e.stopPropagation();
+          goToPrevious();
+        }}
         className='hidden md:flex absolute bottom-3 right-16 h-11 w-11 bg-black/40 hover:bg-black/70 text-white rounded-full items-center justify-center'
         aria-label='上一张'
       >
         <ChevronLeft className='w-5 h-5' />
       </button>
       <button
-        onClick={goToNext}
+        type='button'
+        onClick={(e) => {
+          e.stopPropagation();
+          goToNext();
+        }}
         className='hidden md:flex absolute bottom-3 right-4 h-11 w-11 bg-black/40 hover:bg-black/70 text-white rounded-full items-center justify-center'
         aria-label='下一张'
       >
@@ -682,8 +729,9 @@ export default function BannerCarousel({
       {/* 音量控制按钮 - 只在有豆瓣预告片时显示 */}
       {currentItem.trailer_url && enableTrailers && (
         <button
+          type='button'
           onClick={toggleMute}
-          className='absolute top-2 right-2 md:top-4 md:right-4 w-11 h-11 bg-black/30 hover:bg-black/60 text-white rounded-full flex items-center justify-center transition-all duration-300 z-10'
+          className='absolute top-2 right-2 md:top-4 md:right-4 w-10 h-10 md:w-11 md:h-11 bg-black/35 hover:bg-black/60 text-white rounded-full flex items-center justify-center transition-all duration-300 z-10'
           aria-label={isMuted ? '开启声音' : '关闭声音'}
         >
           {isMuted ? (
@@ -695,18 +743,30 @@ export default function BannerCarousel({
       )}
 
       {/* 指示器 */}
-      <div className='absolute bottom-0 left-2 flex max-w-[75%] items-center gap-1 overflow-x-auto scrollbar-hide sm:left-5'>
-        <button className='inline-flex h-11 w-11 shrink-0 items-center justify-center text-white' onClick={() => setManualPause(!manualPause)} aria-label={manualPause ? '继续轮播' : '暂停轮播'}>
-          {manualPause ? <Play size={15} /> : <Pause size={15} />}
+      <div className='absolute bottom-0 left-2 right-2 sm:left-5 sm:right-auto flex sm:max-w-[75%] items-center gap-1 overflow-x-auto scrollbar-hide'>
+        <button
+          type='button'
+          className='inline-flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center text-white/90 hover:text-white'
+          onClick={(e) => {
+            e.stopPropagation();
+            setManualPause(!manualPause);
+          }}
+          aria-label={manualPause ? '继续轮播' : '暂停轮播'}
+        >
+          {manualPause ? <Play size={14} /> : <Pause size={14} />}
         </button>
-        {items.map((_, index) => (
+        {items.map((item, index) => (
           <button
-            key={index}
-            onClick={() => goToSlide(index)}
-            className={`flex h-11 shrink-0 items-center justify-center after:h-1 after:w-full after:rounded-full transition-all duration-300 ${
+            type='button'
+            key={item.id}
+            onClick={(e) => {
+              e.stopPropagation();
+              goToSlide(index);
+            }}
+            className={`flex h-9 sm:h-11 shrink-0 items-center justify-center after:h-1 after:w-full after:rounded-full transition-all duration-300 ${
               index === currentIndex
-                ? 'w-7 after:bg-brass-400'
-                : 'w-3 after:bg-white/50 hover:after:bg-white/80'
+                ? 'w-6 sm:w-7 after:bg-brass-400'
+                : 'w-2.5 sm:w-3 after:bg-white/45 hover:after:bg-white/80'
             }`}
             aria-label={`跳转到第 ${index + 1} 张`}
           />

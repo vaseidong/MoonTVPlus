@@ -113,25 +113,28 @@ export default function ContinueWatching({ className }: ContinueWatchingProps) {
             继续观看
           </h2>
           {!loading && playRecords.length > 0 && (
-            <div className='flex items-center gap-1'>
+            <div className='flex items-center gap-3'>
               <button
-                className='text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                type='button'
+                className='px-2 text-xs sm:text-sm text-gray-500 hover:text-red-500 dark:text-gray-400 dark:hover:text-red-400 transition-colors'
                 onClick={() => setShowConfirmDialog(true)}
               >
                 清空
               </button>
               <button
-                className='inline-flex h-11 w-11 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200'
+                type='button'
+                className='inline-flex items-center text-sm text-gray-500 transition-colors hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
                 onClick={() => setShowPlayRecordsPanel(true)}
                 aria-label='查看全部播放记录'
               >
-                <ChevronRight className='h-4 w-4' />
+                全部
+                <ChevronRight className='ml-0.5 h-4 w-4' />
               </button>
             </div>
           )}
         </div>
         {loading ? (
-          <div className='flex gap-2 overflow-x-auto scrollbar-hide pb-2 pt-2'>
+          <div className='library-scroll-track flex gap-3 sm:gap-4 overflow-x-auto scrollbar-hide pb-2 pt-2'>
             {Array.from({ length: 8 }).map((_, index) => (
               <div
                 key={index}
@@ -188,10 +191,10 @@ export default function ContinueWatching({ className }: ContinueWatchingProps) {
                           position: 'absolute',
                           top: '-6px',
                           right: '-6px',
-                          zIndex: 100,
+                          zIndex: 10,
                           pointerEvents: 'none',
-                          width: '28px',
-                          height: '28px',
+                          width: '26px',
+                          height: '26px',
                         }}
                       >
                         <div

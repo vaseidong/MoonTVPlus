@@ -2,12 +2,29 @@
 
 'use client';
 
-import { Blend, Cat, Clover, Container, Film, Globe, Home, Moon, Star, Tv, TvMinimalPlay, Users } from 'lucide-react';
-import { getAuthInfoFromBrowserCookie } from '@/lib/auth';
-import { isSpecialSourceEnabledOnDevice, SPECIAL_SOURCE_PATH } from '@/lib/special-source.client';
+import {
+  Blend,
+  Cat,
+  Clover,
+  Container,
+  Film,
+  Globe,
+  Home,
+  Moon,
+  Star,
+  Tv,
+  TvMinimalPlay,
+  Users,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { getAuthInfoFromBrowserCookie } from '@/lib/auth';
+import {
+  isSpecialSourceEnabledOnDevice,
+  SPECIAL_SOURCE_PATH,
+} from '@/lib/special-source.client';
 
 import { useWatchRoomContextSafe } from './WatchRoomProvider';
 
@@ -18,74 +35,36 @@ interface MobileBottomNavProps {
   activePath?: string;
 }
 
+const BASE_NAV_ITEMS = [
+  { icon: Home, label: '首页', href: '/' },
+  { icon: Film, label: '电影', href: '/douban?type=movie' },
+  { icon: Tv, label: '剧集', href: '/douban?type=tv' },
+  { icon: Cat, label: '动漫', href: '/douban?type=anime' },
+  { icon: Clover, label: '综艺', href: '/douban?type=show' },
+];
+
 const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const watchRoomContext = useWatchRoomContextSafe();
+  const listRef = useRef<HTMLUListElement>(null);
+  const hasScrolledInitiallyRef = useRef(false);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
 
-  // 直接使用当前路由状态，确保立即响应路由变化
   const getCurrentFullPath = () => {
     const queryString = searchParams.toString();
     return queryString ? `${pathname}?${queryString}` : pathname;
   };
   const currentActive = activePath ?? getCurrentFullPath();
 
-
-  const [navItems, setNavItems] = useState([
-    { icon: Home, label: '首页', href: '/' },
-    {
-      icon: Film,
-      label: '电影',
-      href: '/douban?type=movie',
-    },
-    {
-      icon: Tv,
-      label: '剧集',
-      href: '/douban?type=tv',
-    },
-    {
-      icon: Cat,
-      label: '动漫',
-      href: '/douban?type=anime',
-    },
-    {
-      icon: Clover,
-      label: '综艺',
-      href: '/douban?type=show',
-    },
-      {
-        icon: TvMinimalPlay,
-        label: '电视直播',
-        href: '/live',
-      },
-  ]);
+  const [navItems, setNavItems] = useState(BASE_NAV_ITEMS);
 
   useEffect(() => {
     const runtimeConfig = (window as any).RUNTIME_CONFIG;
 
-    // 基础导航项（不包括观影室）
     const items = [
-      { icon: Home, label: '首页', href: '/' },
-      {
-        icon: Film,
-        label: '电影',
-        href: '/douban?type=movie',
-      },
-      {
-        icon: Tv,
-        label: '剧集',
-        href: '/douban?type=tv',
-      },
-      {
-        icon: Cat,
-        label: '动漫',
-        href: '/douban?type=anime',
-      },
-      {
-        icon: Clover,
-        label: '综艺',
-        href: '/douban?type=show',
-      },
+      ...BASE_NAV_ITEMS,
       ...(runtimeConfig?.LIVE_ENABLED
         ? [
             {
@@ -97,7 +76,6 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
         : []),
     ];
 
-    // 如果启用网络直播，添加网络直播入口
     if (runtimeConfig?.WEB_LIVE_ENABLED) {
       items.push({
         icon: Globe,
@@ -106,7 +84,6 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
       });
     }
 
-    // 如果配置了 OpenList 或 Emby，添加私人影库入口
     if (runtimeConfig?.PRIVATE_LIBRARY_ENABLED) {
       items.push({
         icon: Container,
@@ -123,7 +100,6 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
       });
     }
 
-    // 如果启用观影室，添加观影室入口
     if (watchRoomContext?.isEnabled) {
       items.push({
         icon: Users,
@@ -132,7 +108,6 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
       });
     }
 
-    // 添加自定义分类（如果有）
     if (runtimeConfig?.CUSTOM_CATEGORIES?.length > 0) {
       items.push({
         icon: Star,
@@ -142,10 +117,55 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
     }
 
     if (getAuthInfoFromBrowserCookie()?.role === 'owner') {
-      items.push({ icon: Moon, label: '月之暗面', href: isSpecialSourceEnabledOnDevice() ? SPECIAL_SOURCE_PATH : '/sp' });
+      items.push({
+        icon: Moon,
+        label: '月之暗面',
+        href: isSpecialSourceEnabledOnDevice() ? SPECIAL_SOURCE_PATH : '/sp',
+      });
     }
     setNavItems(items);
   }, [watchRoomContext?.isEnabled, pathname]);
+
+  const updateScrollHints = useCallback(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const { scrollLeft, scrollWidth, clientWidth } = list;
+    setCanScrollLeft(scrollLeft > 4);
+    setCanScrollRight(scrollLeft + clientWidth < scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    updateScrollHints();
+    const list = listRef.current;
+    if (!list) return;
+
+    list.addEventListener('scroll', updateScrollHints, { passive: true });
+    window.addEventListener('resize', updateScrollHints);
+    return () => {
+      list.removeEventListener('scroll', updateScrollHints);
+      window.removeEventListener('resize', updateScrollHints);
+    };
+  }, [navItems.length, updateScrollHints]);
+
+  // 路由切换或首次渲染后，确保当前激活 tab 滚入可视区（解决第 6+ 项藏在右侧看不到的问题）
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const activeEl = list.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!activeEl) return;
+
+    const behavior: ScrollBehavior = hasScrolledInitiallyRef.current
+      ? 'smooth'
+      : 'auto';
+    activeEl.scrollIntoView({
+      behavior,
+      inline: 'center',
+      block: 'nearest',
+    });
+    hasScrolledInitiallyRef.current = true;
+    const rafId = window.requestAnimationFrame(updateScrollHints);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [currentActive, navItems.length, updateScrollHints]);
 
   if (pathname === '/watch-room/screen') return null;
 
@@ -153,50 +173,83 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
     if (href === SPECIAL_SOURCE_PATH) return pathname === SPECIAL_SOURCE_PATH;
     const typeMatch = href.match(/type=([^&]+)/)?.[1];
 
-    // 解码URL以进行正确的比较
     const decodedActive = decodeURIComponent(currentActive);
     const decodedItemHref = decodeURIComponent(href);
 
     return (
       decodedActive === decodedItemHref ||
       (decodedActive.startsWith('/douban') &&
+        Boolean(typeMatch) &&
         decodedActive.includes(`type=${typeMatch}`))
     );
   };
+
+  // 超出 5 项时使用 18.2vw 让第 6 项自然露出一截，提示用户底部栏可横向滑动；<=5 项均分占满
+  const hasOverflowItems = navItems.length > 5;
 
   return (
     <nav
       aria-label='移动导航'
       className='library-mobile-nav md:hidden fixed left-0 right-0 z-40 overflow-hidden'
       style={{
-        /* 紧贴视口底部，同时在内部留出安全区高度 */
         bottom: 0,
         paddingBottom: 'env(safe-area-inset-bottom)',
         minHeight: 'calc(3.5rem + env(safe-area-inset-bottom))',
       }}
     >
-      <ul className='flex items-center overflow-x-auto scrollbar-hide'>
-        {navItems.map((item) => {
-          const active = isActive(item.href);
-          return (
-            <li
-              key={item.href}
-              className='flex-shrink-0'
-              style={{ width: '20vw', minWidth: '20vw' }}
-            >
-              <Link
-                href={item.href}
-                prefetch={false}
-                aria-current={active ? 'page' : undefined}
-                className='relative flex h-14 w-full flex-col items-center justify-center gap-1 text-xs leading-none'
+      <div className='relative'>
+        <ul
+          ref={listRef}
+          className='flex items-center overflow-x-auto scrollbar-hide'
+        >
+          {navItems.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <li
+                key={item.href}
+                className={hasOverflowItems ? 'flex-shrink-0' : 'flex-1 min-w-0'}
+                style={
+                  hasOverflowItems
+                    ? { width: '18.2vw', minWidth: '68px' }
+                    : undefined
+                }
               >
-                <item.icon size={21} strokeWidth={active ? 2.2 : 1.75} />
-                <span>{item.label}</span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+                <Link
+                  href={item.href}
+                  prefetch={false}
+                  aria-current={active ? 'page' : undefined}
+                  className='relative flex h-14 w-full flex-col items-center justify-center gap-1 px-1 text-[11px] leading-none whitespace-nowrap active:opacity-75 transition-opacity'
+                >
+                  <item.icon size={20} strokeWidth={active ? 2.2 : 1.75} />
+                  <span className='truncate max-w-full'>{item.label}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+
+        {/* 左右边缘渐隐提示，清晰表明底部导航支持横滑 */}
+        {canScrollLeft && (
+          <div
+            aria-hidden='true'
+            className='pointer-events-none absolute inset-y-0 left-0 w-6'
+            style={{
+              background:
+                'linear-gradient(to right, var(--app-surface) 20%, transparent)',
+            }}
+          />
+        )}
+        {canScrollRight && (
+          <div
+            aria-hidden='true'
+            className='pointer-events-none absolute inset-y-0 right-0 w-7'
+            style={{
+              background:
+                'linear-gradient(to left, var(--app-surface) 25%, transparent)',
+            }}
+          />
+        )}
+      </div>
     </nav>
   );
 };

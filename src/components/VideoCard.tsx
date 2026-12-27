@@ -1022,10 +1022,10 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
     return (
       <>
         <div
-          className={`group relative w-full rounded-lg bg-transparent transition-all duration-300 ease-in-out ${
+          className={`group relative w-full rounded-lg bg-transparent transition-all duration-200 ease-in-out ${
             isInvalidFavorite
               ? 'cursor-not-allowed'
-              : `hover:-translate-y-0.5 hover:z-20 ${isUpcoming ? 'cursor-default' : 'cursor-pointer'}`
+              : `active:scale-[0.98] sm:active:scale-100 sm:hover:-translate-y-0.5 sm:hover:z-20 ${isUpcoming ? 'cursor-default' : 'cursor-pointer'}`
           } ${showUpcomingInfo ? '-translate-y-0.5 z-20' : ''}`}
           aria-disabled={isInvalidFavorite || undefined}
           role={isUpcoming ? undefined : 'button'}
@@ -1196,9 +1196,9 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
                 />
               )}
 
-              {/* 悬浮遮罩 */}
+              {/* 悬浮遮罩（仅桌面端悬停触发，避免手机端粘滞） */}
               <div
-                className='absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent transition-opacity duration-300 ease-in-out opacity-0 group-hover:opacity-100'
+                className='absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent transition-opacity duration-300 ease-in-out opacity-0 sm:group-hover:opacity-100'
                 style={
                   {
                     WebkitUserSelect: 'none',
@@ -1258,7 +1258,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
             ) : (
               config.showPlayButton && (
                 <div
-                  className='pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-all duration-300 ease-in-out delay-75 group-hover:opacity-100 group-hover:scale-100'
+                  className='pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-all duration-300 ease-in-out delay-75 sm:group-hover:opacity-100 sm:group-hover:scale-100'
                   style={
                     {
                       WebkitUserSelect: 'none',
@@ -1509,7 +1509,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
                 >
                   {/* 集数显示 */}
                   <div
-                    className='bg-black/60 text-white text-[9px] sm:text-xs font-medium px-2 sm:px-3 py-0.5 sm:py-1 rounded-full shadow-md transition-all duration-300 ease-out group-hover:scale-110 backdrop-blur-sm flex items-center justify-center'
+                    className='bg-black/65 text-white text-[10px] sm:text-xs font-medium px-2 sm:px-3 py-0.5 sm:py-1 rounded-full shadow-md transition-all duration-300 ease-out sm:group-hover:scale-110 backdrop-blur-sm flex items-center justify-center'
                     style={
                       {
                         WebkitUserSelect: 'none',
@@ -1530,7 +1530,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
                   {/* 年份显示 */}
                   {displayYear && (
                     <div
-                      className='bg-black/60 text-white text-[9px] sm:text-xs font-medium px-2 sm:px-3 py-0.5 sm:py-1 rounded-full shadow-md transition-all duration-300 ease-out group-hover:scale-110 backdrop-blur-sm flex items-center justify-center'
+                      className='bg-black/65 text-white text-[10px] sm:text-xs font-medium px-2 sm:px-3 py-0.5 sm:py-1 rounded-full shadow-md transition-all duration-300 ease-out sm:group-hover:scale-110 backdrop-blur-sm flex items-center justify-center'
                       style={
                         {
                           WebkitUserSelect: 'none',
@@ -1569,7 +1569,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
                   }}
                 >
                   <span
-                    className={`inline-block border rounded px-1 py-0.5 text-[8px] text-white/90 bg-black/60 ${
+                    className={`inline-block border rounded px-1.5 py-0.5 text-[10px] leading-tight text-white/95 bg-black/65 ${
                       actualSource === 'xiaoya'
                         ? 'border-blue-500'
                         : isNetdiskSource(actualSource)
@@ -1673,7 +1673,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
                 return (
                   <div
                     data-button='true'
-                    className={`absolute bottom-1 right-1 z-[55] sm:bottom-2 sm:right-2 transition-all duration-300 ease-in-out delay-75 ${
+                    className={`absolute bottom-1 right-1 z-20 sm:bottom-2 sm:right-2 transition-all duration-300 ease-in-out delay-75 ${
                       from === 'search'
                         ? 'opacity-100'
                         : 'opacity-0 sm:group-hover:opacity-100'
@@ -1771,7 +1771,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
 
                         return (
                           <div
-                            className='absolute bottom-full right-0 z-[60] mb-2 -translate-x-0 opacity-0 invisible pointer-events-none transition-all duration-200 ease-out delay-100 group-hover/sources:opacity-100 group-hover/sources:visible sm:right-0 sm:translate-x-0'
+                            className='absolute bottom-full right-0 z-30 mb-2 -translate-x-0 opacity-0 invisible pointer-events-none transition-all duration-200 ease-out delay-100 group-hover/sources:opacity-100 group-hover/sources:visible sm:right-0 sm:translate-x-0'
                             style={
                               {
                                 WebkitUserSelect: 'none',
@@ -1957,13 +1957,13 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
                         }
                       >
                         {/* 来源和时长显示 - 在进度条上方 */}
-                        <div className='flex items-center justify-between mb-1'>
+                        <div className='flex items-center justify-between gap-1.5 mb-1'>
                           {/* 时长显示 - 左侧 */}
                           {from === 'playrecord' &&
                             playTime !== undefined &&
                             totalTime !== undefined && (
                               <div
-                                className='text-[10px] text-white/80'
+                                className='text-[11px] tabular-nums text-white/90 shrink-0'
                                 style={
                                   {
                                     WebkitUserSelect: 'none',
@@ -1994,7 +1994,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
                           {/* 来源 - 右侧 */}
                           {config.showSourceName && source_name && !cmsData && (
                             <span
-                              className={`inline-block border rounded px-1 py-0.5 text-[8px] text-white/90 bg-black/30 backdrop-blur-sm ${
+                              className={`inline-block max-w-[60%] truncate border rounded px-1.5 py-0.5 text-[10px] leading-tight text-white/95 bg-black/45 backdrop-blur-sm ${
                                 actualSource === 'xiaoya'
                                   ? 'border-blue-500'
                                   : isNetdiskSource(actualSource)
@@ -2165,7 +2165,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
                   }
                 >
                   <span
-                    className='block text-sm font-semibold truncate text-gray-900 dark:text-gray-100 transition-colors duration-300 ease-in-out group-hover:text-green-600 dark:group-hover:text-green-400 peer'
+                    className='block text-[13px] sm:text-sm font-semibold leading-snug line-clamp-2 sm:line-clamp-1 sm:truncate min-h-[2.35rem] sm:min-h-0 text-gray-900 dark:text-gray-100 transition-colors duration-300 ease-in-out sm:group-hover:text-green-600 sm:dark:group-hover:text-green-400 peer'
                     style={
                       {
                         WebkitUserSelect: 'none',
@@ -2180,9 +2180,9 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
                   >
                     {actualTitle}
                   </span>
-                  {/* 自定义 tooltip */}
+                  {/* 自定义 tooltip（仅桌面端显示，避免触屏粘滞） */}
                   <div
-                    className='absolute bottom-full left-1/2 z-[70] mb-2 w-max max-w-[min(20rem,calc(100vw-2rem))] -translate-x-1/2 rounded-md bg-gray-800 px-3 py-1 text-center text-xs text-white shadow-lg opacity-0 invisible peer-hover:opacity-100 peer-hover:visible transition-all duration-200 ease-out delay-100 whitespace-normal break-words pointer-events-none'
+                    className='hidden sm:block absolute bottom-full left-1/2 z-30 mb-2 w-max max-w-[min(20rem,calc(100vw-2rem))] -translate-x-1/2 rounded-md bg-gray-800 px-3 py-1 text-center text-xs text-white shadow-lg opacity-0 invisible peer-hover:opacity-100 peer-hover:visible transition-all duration-200 ease-out delay-100 whitespace-normal break-words pointer-events-none'
                     style={
                       {
                         WebkitUserSelect: 'none',

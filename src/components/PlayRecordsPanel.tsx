@@ -135,6 +135,27 @@ export default function PlayRecordsPanel({
   }, [isOpen]);
 
   useEffect(() => {
+    if (!isOpen) return;
+    const originalBodyOverflow = document.body.style.overflow;
+    const originalHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = originalBodyOverflow;
+      document.documentElement.style.overflow = originalHtmlOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
     const unsubscribe = subscribeToDataUpdates(
       'playRecordsUpdated',
       (newRecords: Record<string, PlayRecord>) => {
@@ -172,42 +193,45 @@ export default function PlayRecordsPanel({
         onClick={onClose}
       />
 
-      <div className='fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-4xl max-h-[85vh] bg-white dark:bg-gray-900 rounded-xl shadow-xl z-[1001] flex flex-col overflow-hidden'>
-        <div className='flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700'>
-          <div className='flex items-center gap-2'>
-            <History className='w-5 h-5 text-sky-500' />
-            <h3 className='text-lg font-bold text-gray-800 dark:text-gray-200'>
+      <div className='fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] max-w-4xl max-h-[86dvh] bg-panel text-ink border border-line rounded-2xl shadow-xl z-[1001] flex flex-col overflow-hidden'>
+        <div className='flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6 sm:py-4 border-b border-gray-200 dark:border-gray-700'>
+          <div className='flex items-center gap-2 min-w-0'>
+            <History className='w-5 h-5 shrink-0 text-sky-500' />
+            <h3 className='text-base sm:text-lg font-bold text-gray-800 dark:text-gray-200 truncate'>
               播放记录
             </h3>
             {playRecords.length > 0 && (
-              <span className='px-2 py-0.5 text-xs font-medium bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-300 rounded-full'>
+              <span className='shrink-0 px-2 py-0.5 text-xs font-medium bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-300 rounded-full'>
                 {playRecords.length} 项
               </span>
             )}
           </div>
-          <div className='flex items-center gap-2'>
+          <div className='flex items-center gap-1.5 sm:gap-2 ml-auto'>
             {playRecords.length > 0 &&
               (editMode ? (
                 <>
                   <button
+                    type='button'
                     onClick={
                       allSelected ? () => setSelectedKeys(new Set()) : selectAll
                     }
-                    className='text-xs text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white transition-colors'
+                    className='min-h-[34px] px-2 rounded-lg text-xs text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white transition-colors'
                   >
                     {allSelected ? '取消全选' : '全选'}
                   </button>
                   <button
+                    type='button'
                     onClick={() => setShowDeleteSelectedDialog(true)}
                     disabled={selectedCount === 0 || deletingSelected}
-                    className='inline-flex items-center gap-1 text-xs text-red-500 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-red-400 dark:hover:text-red-300 transition-colors'
+                    className='inline-flex min-h-[34px] items-center gap-1 px-2 rounded-lg text-xs text-red-500 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-red-400 dark:hover:bg-red-900/20 dark:hover:text-red-300 transition-colors'
                   >
                     <Trash2 className='w-3.5 h-3.5' />
                     删除{selectedCount > 0 ? `(${selectedCount})` : ''}
                   </button>
                   <button
+                    type='button'
                     onClick={toggleEditMode}
-                    className='text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors'
+                    className='min-h-[34px] px-2 rounded-lg text-xs text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200 transition-colors'
                   >
                     取消
                   </button>
@@ -215,22 +239,25 @@ export default function PlayRecordsPanel({
               ) : (
                 <>
                   <button
+                    type='button'
                     onClick={toggleEditMode}
-                    className='text-xs text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300 transition-colors'
+                    className='min-h-[34px] px-2 rounded-lg text-xs text-sky-600 hover:bg-sky-50 hover:text-sky-700 dark:text-sky-400 dark:hover:bg-sky-900/20 dark:hover:text-sky-300 transition-colors'
                   >
                     编辑
                   </button>
                   <button
+                    type='button'
                     onClick={() => setShowConfirmDialog(true)}
-                    className='text-xs text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 transition-colors'
+                    className='min-h-[34px] px-2 rounded-lg text-xs text-red-500 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-900/20 dark:hover:text-red-300 transition-colors'
                   >
                     清空全部
                   </button>
                 </>
               ))}
             <button
+              type='button'
               onClick={onClose}
-              className='w-8 h-8 p-1 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors'
+              className='w-9 h-9 p-1.5 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors'
               aria-label='Close'
             >
               <X className='w-full h-full' />
@@ -238,7 +265,12 @@ export default function PlayRecordsPanel({
           </div>
         </div>
 
-        <div className='flex-1 overflow-y-auto p-6'>
+        <div
+          className='flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-6'
+          style={{
+            paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
+          }}
+        >
           {loading ? (
             <div className='flex items-center justify-center py-12'>
               <div className='w-8 h-8 border-4 border-sky-500 border-t-transparent rounded-full animate-spin'></div>
@@ -249,7 +281,7 @@ export default function PlayRecordsPanel({
               <p className='text-sm'>暂无播放记录</p>
             </div>
           ) : (
-            <div className='grid grid-cols-3 gap-x-2 gap-y-14 sm:gap-y-20 px-0 sm:px-2 sm:grid-cols-[repeat(auto-fill,_minmax(11rem,_1fr))] sm:gap-x-8'>
+            <div className='grid grid-cols-3 gap-x-2.5 gap-y-5 px-0 sm:px-2 sm:grid-cols-[repeat(auto-fill,_minmax(11rem,_1fr))] sm:gap-x-6 sm:gap-y-8'>
               {playRecords.map((record) => {
                 const { source, id } = parseKey(record.key);
                 const checked = selectedKeys.has(record.key);

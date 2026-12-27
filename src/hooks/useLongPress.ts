@@ -83,6 +83,14 @@ export const useLongPress = ({
     [clearTimer, moveThreshold]
   );
 
+  const resetState = useCallback(() => {
+    clearTimer();
+    isLongPress.current = false;
+    startPosition.current = null;
+    isActive.current = false;
+    wasButton.current = false;
+  }, [clearTimer]);
+
   const handleEnd = useCallback(() => {
     clearTimer();
 
@@ -97,15 +105,17 @@ export const useLongPress = ({
     }
 
     // 重置所有状态
-    isLongPress.current = false;
-    startPosition.current = null;
-    isActive.current = false;
-    wasButton.current = false;
-  }, [clearTimer, onClick]);
+    resetState();
+  }, [clearTimer, onClick, resetState]);
 
   // 触摸事件处理器
   const onTouchStart = useCallback(
     (e: React.TouchEvent) => {
+      if (e.touches.length > 1) {
+        resetState();
+        return;
+      }
+
       // 触摸到标记为 data-button 的交互区域（或其子元素）时：
       // 不启动卡片长按，避免与控件自身手势（如来源数量浮层）冲突
       const target = e.target as HTMLElement;
@@ -116,15 +126,19 @@ export const useLongPress = ({
       const touch = e.touches[0];
       handleStart(touch.clientX, touch.clientY, false);
     },
-    [handleStart]
+    [handleStart, resetState]
   );
 
   const onTouchMove = useCallback(
     (e: React.TouchEvent) => {
+      if (e.touches.length !== 1) {
+        resetState();
+        return;
+      }
       const touch = e.touches[0];
       handleMove(touch.clientX, touch.clientY);
     },
-    [handleMove]
+    [handleMove, resetState]
   );
 
   const onTouchEnd = useCallback(
@@ -143,11 +157,14 @@ export const useLongPress = ({
     [handleEnd, onClick]
   );
 
-
+  const onTouchCancel = useCallback(() => {
+    resetState();
+  }, [resetState]);
 
   return {
     onTouchStart,
     onTouchMove,
     onTouchEnd,
+    onTouchCancel,
   };
 };

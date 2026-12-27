@@ -98,7 +98,7 @@ export default function ScrollableRow({
     >
       <div
         ref={containerRef}
-        className={`flex gap-3 sm:gap-4 overflow-x-auto scrollbar-hide pt-1 ${bottomPadding}`}
+        className={`library-scroll-track flex gap-3 sm:gap-4 overflow-x-auto scrollbar-hide pt-1 ${bottomPadding}`}
         onScroll={checkScroll}
       >
         {children}

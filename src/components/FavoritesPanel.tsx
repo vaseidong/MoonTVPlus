@@ -101,6 +101,28 @@ export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
     }
   }, [isOpen]);
 
+  // 锁定背景滚动 + ESC 关闭
+  useEffect(() => {
+    if (!isOpen) return;
+    const originalBodyOverflow = document.body.style.overflow;
+    const originalHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = originalBodyOverflow;
+      document.documentElement.style.overflow = originalHtmlOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
   // 监听收藏变化,实时移除已取消收藏的项目
   useEffect(() => {
     const unsubscribe = subscribeToDataUpdates('favoritesUpdated', async (newFavorites: Record<string, any>) => {
@@ -134,32 +156,34 @@ export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
       />
 
       {/* 收藏面板 */}
-      <div className='fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-1.5rem)] max-w-4xl max-h-[85dvh] bg-panel text-ink border border-line rounded-2xl shadow-xl z-[1001] flex flex-col overflow-hidden'>
+      <div className='fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] max-w-4xl max-h-[86dvh] bg-panel text-ink border border-line rounded-2xl shadow-xl z-[1001] flex flex-col overflow-hidden'>
         {/* 标题栏 */}
-        <div className='flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700'>
-          <div className='flex items-center gap-2'>
-            <Star className='w-5 h-5 text-yellow-500' />
-            <h3 className='text-lg font-bold text-gray-800 dark:text-gray-200'>
+        <div className='flex items-center justify-between gap-2 px-4 py-3 sm:px-6 sm:py-4 border-b border-gray-200 dark:border-gray-700'>
+          <div className='flex items-center gap-2 min-w-0'>
+            <Star className='w-5 h-5 shrink-0 text-yellow-500' />
+            <h3 className='text-base sm:text-lg font-bold text-gray-800 dark:text-gray-200 truncate'>
               我的收藏
             </h3>
             {favoriteItems.length > 0 && (
-              <span className='px-2 py-0.5 text-xs font-medium bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300 rounded-full'>
+              <span className='shrink-0 px-2 py-0.5 text-xs font-medium bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300 rounded-full'>
                 {favoriteItems.length} 项
               </span>
             )}
           </div>
-          <div className='flex items-center gap-2'>
+          <div className='flex items-center gap-1.5 sm:gap-2 shrink-0'>
             {favoriteItems.length > 0 && (
               <button
+                type='button'
                 onClick={() => setShowConfirmDialog(true)}
-                className='text-xs text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 transition-colors'
+                className='min-h-[34px] px-2 rounded-lg text-xs text-red-500 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-900/20 dark:hover:text-red-300 transition-colors'
               >
                 清空全部
               </button>
             )}
             <button
+              type='button'
               onClick={onClose}
-              className='w-8 h-8 p-1 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors'
+              className='w-9 h-9 p-1.5 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors'
               aria-label='Close'
             >
               <X className='w-full h-full' />
@@ -168,7 +192,12 @@ export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
         </div>
 
         {/* 收藏列表 */}
-        <div className='flex-1 overflow-y-auto p-6'>
+        <div
+          className='flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-6'
+          style={{
+            paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
+          }}
+        >
           {loading ? (
             <div className='flex items-center justify-center py-12'>
               <div className='w-8 h-8 border-4 border-yellow-500 border-t-transparent rounded-full animate-spin'></div>
@@ -179,7 +208,7 @@ export const FavoritesPanel: React.FC<FavoritesPanelProps> = ({
               <p className='text-sm'>暂无收藏内容</p>
             </div>
           ) : (
-            <div className='grid grid-cols-3 gap-x-2 gap-y-14 sm:gap-y-20 px-0 sm:px-2 sm:grid-cols-[repeat(auto-fill,_minmax(11rem,_1fr))] sm:gap-x-8'>
+            <div className='grid grid-cols-3 gap-x-2.5 gap-y-5 px-0 sm:px-2 sm:grid-cols-[repeat(auto-fill,_minmax(11rem,_1fr))] sm:gap-x-6 sm:gap-y-8'>
               {favoriteItems.map((item) => (
                 <div key={item.id + item.source} className='w-full'>
                   <VideoCard

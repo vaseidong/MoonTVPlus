@@ -92,10 +92,17 @@ html:not(.dark) {
 
 html,
 body {
-  height: 100%;
-  overflow-x: hidden;
+  min-height: 100%;
+  overflow-x: clip;
   /* 阻止 iOS Safari 拉动回弹 */
   overscroll-behavior: none;
+}
+
+@supports not (overflow-x: clip) {
+  html,
+  body {
+    overflow-x: hidden;
+  }
 }
 
 body { background: var(--app-bg); color: var(--app-text); font-family: "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif; }
@@ -121,13 +128,15 @@ body { background: var(--app-bg); color: var(--app-text); font-family: "Microsof
   background: rgba(107, 114, 128, 0.5);
 }
 
-/* 视频卡片悬停效果 */
+/* 视频卡片悬停效果：仅在支持精确悬停的设备生效，避免触屏粘滞 */
 .video-card-hover {
   transition: transform 0.3s ease;
 }
 
-.video-card-hover:hover {
-  transform: scale(1.05);
+@media (hover: hover) and (pointer: fine) {
+  .video-card-hover:hover {
+    transform: scale(1.05);
+  }
 }
 
 /* 渐变遮罩 */
