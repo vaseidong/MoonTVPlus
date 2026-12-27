@@ -40,6 +40,18 @@ export async function generateMetadata(): Promise<Metadata> {
     title: siteName,
     description: '影视聚合',
     manifest: '/manifest.json',
+    icons: {
+      icon: [
+        { url: '/favicon.ico?v=2', sizes: 'any' },
+        { url: '/icons/favicon-16x16.png?v=2', sizes: '16x16', type: 'image/png' },
+        { url: '/icons/favicon-32x32.png?v=2', sizes: '32x32', type: 'image/png' },
+        { url: '/icons/icon-192x192.png?v=2', sizes: '192x192', type: 'image/png' },
+      ],
+      shortcut: '/favicon.ico?v=2',
+      apple: [
+        { url: '/icons/icon-192x192.png?v=2', sizes: '192x192', type: 'image/png' },
+      ],
+    },
     // 供配套浏览器扩展（moontvplus-extension）识别本站部署（勿删）
     other: {
       'moontvplus-site': '1',
@@ -406,7 +418,6 @@ export default async function RootLayout({
           name='viewport'
           content='width=device-width, initial-scale=1.0, viewport-fit=cover'
         />
-        <link rel='apple-touch-icon' href='/icons/icon-192x192.png' />
         {/* 主题CSS */}
         <link rel='stylesheet' href='/api/theme/css' />
         {/* 将配置序列化后直接写入脚本，浏览器端可通过 window.RUNTIME_CONFIG 获取 */}

@@ -37,6 +37,12 @@ html[data-sidebar-collapsed] { --rail-width: 4rem; }
   line-height: 1;
   vertical-align: middle;
 }
+.library-brand > .truncate {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  line-height: 1.2;
+}
 .library-nav-link {
   position: relative;
   display: inline-flex;
@@ -224,7 +230,8 @@ html[data-sidebar-collapsed] { --rail-width: 4rem; }
 }
 .library-auth-card { width: min(100%, 420px); min-width: 0; padding: clamp(20px, 5vw, 36px); }
 .library-auth-card .library-brand { font-size: 23px; }
-.library-auth-card .library-brand svg { width: 40px; height: 40px; }
+.library-auth-card .library-brand img { width: 40px; height: 40px; }
+.library-auth-card .library-brand > .truncate { min-height: 40px; }
 .library-auth-card .app-field { background: var(--app-bg); min-height: 48px; }
 .library-auth-card .app-primary { min-height: 48px; border-radius: 10px; font-weight: 600; }
 .library-auth-card :is(button,a) { min-height: 44px; }
