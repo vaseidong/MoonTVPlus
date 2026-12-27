@@ -10,7 +10,7 @@ export function MoonMark({ className }: { className?: string } = {}) {
   return (
     /* eslint-disable-next-line @next/next/no-img-element */
     <img
-      src='/icons/brand-mark.png'
+      src='/icons/brand-mark.png?v=2'
       alt=''
       aria-hidden='true'
       width={32}
