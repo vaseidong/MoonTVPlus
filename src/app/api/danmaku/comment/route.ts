@@ -56,27 +56,42 @@ export async function GET(request: NextRequest) {
     const config = await getConfig();
     const baseUrl = getDanmakuApiBaseUrl(config.SiteConfig);
 
-    let apiUrl: string;
+    // 通过剧集 ID 或视频 URL 获取弹幕 - 优先请求 JSON 格式以直透转发
+    const apiUrl = episodeId
+      ? `${baseUrl}/api/v2/comment/${episodeId}?format=json`
+      : `${baseUrl}/api/v2/comment?url=${encodeURIComponent(
+          url ?? ''
+        )}&format=json`;
 
-    if (episodeId) {
-      // 通过剧集 ID 获取弹幕 - 使用 XML 格式
-      apiUrl = `${baseUrl}/api/v2/comment/${episodeId}?format=xml`;
-    } else {
-      // 通过视频 URL 获取弹幕 - 使用 XML 格式
-      apiUrl = `${baseUrl}/api/v2/comment?url=${encodeURIComponent(
-        url!
-      )}&format=xml`;
-    }
-
-    const xmlText = await requestDanmaku(
+    const bodyText = await requestDanmaku(
       apiUrl,
       request.signal,
       (response) => response.text(),
       24000,
-      { Accept: 'application/xml, text/xml' }
+      { Accept: 'application/json, application/xml, text/xml' }
     );
-    const comments = parseXmlDanmaku(xmlText);
-    return NextResponse.json({ count: comments.length, comments });
+
+    const trimmedStart = bodyText.trimStart();
+
+    // JSON 直透快路径：避免在 Worker 中做正则解析或 JSON.parse + JSON.stringify
+    if (trimmedStart.startsWith('{')) {
+      const jsonBody =
+        bodyText.charCodeAt(0) === 0xfeff ? trimmedStart : bodyText;
+      return new NextResponse(jsonBody, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+      });
+    }
+
+    // XML 兼容降级路径：第三方上游忽略 format=json 仍返回 XML 时保持兼容
+    if (trimmedStart.startsWith('<')) {
+      const comments = parseXmlDanmaku(bodyText);
+      return NextResponse.json({ count: comments.length, comments });
+    }
+
+    return NextResponse.json({ count: 0, comments: [] });
   } catch (error) {
     console.error('获取弹幕代理错误:', error);
     return NextResponse.json(

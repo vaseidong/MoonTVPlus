@@ -221,6 +221,46 @@ export async function getDanmakuByUrl(url: string): Promise<DanmakuComment[]> {
 // opencc-js 繁简转换逻辑已拆到独立客户端文件，避免服务端 bundle 内联其字典
 import { convertDanmakuText } from './traditional-to-simplified';
 
+const DEFAULT_DANMAKU_COLOR = 0xffffff;
+
+function parseDanmakuColor(raw: string | undefined): number {
+  if (!raw) return DEFAULT_DANMAKU_COLOR;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return DEFAULT_DANMAKU_COLOR;
+  const value = Number(trimmed);
+  if (!Number.isInteger(value) || value < 0 || value > DEFAULT_DANMAKU_COLOR) {
+    return DEFAULT_DANMAKU_COLOR;
+  }
+  return value;
+}
+
+function resolveDanmakuColorRaw(parts: string[]): string | undefined {
+  // 8 字段 Bilibili XML 格式: "时间,类型,字体,颜色,时间戳,弹幕池,用户Hash,弹幕ID"
+  if (parts.length >= 5) {
+    return parts[3];
+  }
+  // 4 字段 dandanplay / danmu-api JSON 格式: "时间,类型,颜色,来源/用户"
+  // 兼容极少数截断的 4 字段 Bilibili 格式: "时间,类型,字体(1..64),颜色"
+  if (parts.length === 4) {
+    const p2 = parts[2].trim();
+    const p3 = parts[3].trim();
+    const isTruncatedBilibili =
+      /^\d+$/.test(p3) &&
+      Number(p3) <= DEFAULT_DANMAKU_COLOR &&
+      /^\d+$/.test(p2) &&
+      p2 !== '0' &&
+      Number(p2) >= 1 &&
+      Number(p2) <= 64;
+    return isTruncatedBilibili ? p3 : p2;
+  }
+  // 3 字段格式: "时间,类型,颜色"
+  if (parts.length === 3) {
+    return parts[2];
+  }
+  // 2 字段精简测试格式等无颜色字段时回落默认白色
+  return undefined;
+}
+
 // 将 danmu_api 的弹幕格式转换为 artplayer-plugin-danmuku 格式
 export function convertDanmakuFormat(comments: DanmakuComment[]): Array<{
   text: string;
@@ -230,22 +270,24 @@ export function convertDanmakuFormat(comments: DanmakuComment[]): Array<{
   mode: number;
 }> {
   return comments.map((comment) => {
-    // 解析弹幕属性: "时间,类型,字体,颜色,时间戳,弹幕池,用户Hash,弹幕ID"
-    const parts = comment.p.split(',');
-    const time = parseFloat(parts[0]) || 0;
-    const type = parseInt(parts[1]) || 1; // 1=滚动, 4=底部, 5=顶部
-    const colorValue = parseInt(parts[3]) || 16777215; // 默认白色
+    const parts = typeof comment?.p === 'string' ? comment.p.split(',') : [];
+    const parsedTime = parseFloat(parts[0]);
+    const time = Number.isFinite(parsedTime) ? parsedTime : 0;
+    const type = parseInt(parts[1], 10) || 1; // 1=滚动, 4=底部, 5=顶部
+    const colorValue = parseDanmakuColor(resolveDanmakuColorRaw(parts));
 
     // 将十进制颜色值转换为十六进制
     const color = `#${colorValue.toString(16).padStart(6, '0')}`;
 
-    // 转换弹幕类型: 1=滚动(0), 4=底部(1), 5=顶部(2)
+    // 转换弹幕类型: 1=滚动(0), 5=顶部(1), 4=底部(2)
     let mode = 0; // 默认滚动
     if (type === 5) mode = 1; // 顶部
     else if (type === 4) mode = 2; // 底部
 
+    const rawText = typeof comment?.m === 'string' ? comment.m : '';
+
     return {
-      text: convertDanmakuText(comment.m),
+      text: convertDanmakuText(rawText),
       time,
       color,
       border: false,
