@@ -1,8 +1,13 @@
 /* eslint-env jest */
 import { act, renderHook, waitFor } from '@testing-library/react';
 
-import { useEpisodeDanmaku } from '@/hooks/useEpisodeDanmaku';
 import { resolveDanmaku } from '@/lib/danmaku/playback';
+import {
+  isNextEpisodeDanmakuPreloadEnabled,
+  NEXT_EPISODE_DANMAKU_PRELOAD_DELAY_MS,
+  useDeferredDanmakuPreload,
+  useEpisodeDanmaku,
+} from '@/hooks/useEpisodeDanmaku';
 
 jest.mock('@/lib/danmaku/playback', () => ({
   ...jest.requireActual('@/lib/danmaku/playback'),
@@ -171,7 +176,11 @@ test('手选源超时结束加载，重试仍用该源，旧回包不能改弹�
     act(() => {
       result.current.retry();
     });
-    expect(pending[2].request).toEqual(choice);
+    expect(pending[2].request).toMatchObject(choice);
+    expect(pending[2].request.sessionCache).toBeDefined();
+    expect(pending[2].request.sessionCache).not.toBe(
+      pending[1].request.sessionCache
+    );
     expect(result.current.loading).toBe(true);
     await finish(2, resultFor(2));
     await finish(1, resultFor(1));
@@ -422,5 +431,206 @@ test('月之暗面（disabled / special=1 / 特殊源 key）完全不加载、�
   } finally {
     window.history.replaceState({}, '', prevUrl);
     window.RUNTIME_CONFIG = prevConfig;
+  }
+});
+
+test('同剧切集、预加载与 hints 重跑复用 sessionCache；切剧/换源/换线路/禁用/retry 重置缓存', async () => {
+  const { result, args, rerender } = setup();
+  const initialCache = pending[0].request.sessionCache;
+  expect(initialCache).toBeDefined();
+  await finish(0, resultFor(1));
+
+  // 后台预加载复用同一份 sessionCache
+  act(() => {
+    result.current.preload(1);
+  });
+  expect(pending[1].request.sessionCache).toBe(initialCache);
+
+  // 同剧切集复用同一份 sessionCache
+  rerender({ ...args, index: 1 });
+  expect(pending[2].request.sessionCache).toBe(initialCache);
+
+  // hints 晚到重跑复用同一份 sessionCache
+  const hints = [{ date: '20261010', issue: 1, part: '上' }, null];
+  rerender({ ...args, index: 1, hints });
+  expect(pending[3].request.sessionCache).toBe(initialCache);
+
+  // 显式 retry 清空并重建 sessionCache
+  initialCache.search.set('星河', { value: { success: true, animes: [] }, expiresAt: Date.now() + 60000 });
+  act(() => {
+    result.current.retry();
+  });
+  const afterRetryCache = pending[4].request.sessionCache;
+  expect(afterRetryCache).toBeDefined();
+  expect(afterRetryCache).not.toBe(initialCache);
+  expect(initialCache.search.size).toBe(0);
+
+  // 换源（showScope 变化）重置 sessionCache
+  rerender({ ...args, index: 1, video: { ...video, source: 'y' } });
+  const otherSourceCache = pending[5].request.sessionCache;
+  expect(otherSourceCache).toBeDefined();
+  expect(otherSourceCache).not.toBe(afterRetryCache);
+
+  // 换线路（showScope 变化）重置 sessionCache
+  rerender({
+    ...args,
+    index: 1,
+    video: { ...video, source: 'y', activeLine: 'line2' },
+  });
+  const otherLineCache = pending[6].request.sessionCache;
+  expect(otherLineCache).toBeDefined();
+  expect(otherLineCache).not.toBe(otherSourceCache);
+
+  // 切剧（showScope 变化）重置 sessionCache
+  rerender({
+    ...args,
+    index: 0,
+    video: { ...video, id: '2', title: '新剧' },
+  });
+  const otherShowCache = pending[7].request.sessionCache;
+  expect(otherShowCache).toBeDefined();
+  expect(otherShowCache).not.toBe(otherLineCache);
+
+  // 禁用弹幕清空缓存，重新启用后拿到全新缓存实例
+  otherShowCache.search.set('新剧', { value: { success: true, animes: [] }, expiresAt: Date.now() + 60000 });
+  rerender({
+    ...args,
+    index: 0,
+    disabled: true,
+    video: { ...video, id: '2', title: '新剧' },
+  });
+  expect(otherShowCache.search.size).toBe(0);
+  rerender({
+    ...args,
+    index: 0,
+    disabled: false,
+    video: { ...video, id: '2', title: '新剧' },
+  });
+  expect(pending[8].request.sessionCache).not.toBe(otherShowCache);
+});
+
+test('preload 进行中或已成功时不重复触发，网络失败 reject 时清空 next.current 允许兜底重试', async () => {
+  const { result } = setup();
+  await finish(0, resultFor(1));
+
+  // 首次预加载进行中，再次调用不重复触发
+  act(() => {
+    result.current.preload(1);
+    result.current.preload(1);
+  });
+  expect(pending).toHaveLength(2);
+
+  // 预加载网络失败 reject 后清空 next.current，允许 90% 兜底重试
+  await act(async () => {
+    pending[1].done(Promise.reject(new Error('network error')));
+  });
+  act(() => {
+    result.current.preload(1);
+  });
+  expect(pending).toHaveLength(3);
+
+  // 重试成功后再次调用不重复触发
+  await finish(2, resultFor(2));
+  act(() => {
+    result.current.preload(1);
+  });
+  expect(pending).toHaveLength(3);
+});
+
+test('下集弹幕预加载默认开启（未设置 localStorage 时为 true），仅显式设为 false 关闭', () => {
+  expect(localStorage.getItem('nextEpisodeDanmakuPreload')).toBeNull();
+  expect(isNextEpisodeDanmakuPreloadEnabled()).toBe(true);
+
+  localStorage.setItem('nextEpisodeDanmakuPreload', 'true');
+  expect(isNextEpisodeDanmakuPreloadEnabled()).toBe(true);
+
+  localStorage.setItem('nextEpisodeDanmakuPreload', 'false');
+  expect(isNextEpisodeDanmakuPreloadEnabled()).toBe(false);
+});
+
+test('当前集弹幕匹配完成后延迟 3 秒后台预加载下一集；切集、卸载或关闭开关时清理定时器', () => {
+  jest.useFakeTimers();
+  try {
+    const preload = jest.fn();
+    const baseProps = {
+      video,
+      disabled: false,
+      settled: true,
+      loading: false,
+      selection: resultFor(1).selection,
+      scope: 'ep-0',
+      getNextEpisodeIndex: () => 1,
+      preload,
+    };
+
+    // 默认未写 localStorage 时开启，延迟 3 秒触发
+    const { rerender, unmount } = renderHook(
+      (props) => useDeferredDanmakuPreload(props),
+      { initialProps: baseProps }
+    );
+    act(() => {
+      jest.advanceTimersByTime(NEXT_EPISODE_DANMAKU_PRELOAD_DELAY_MS - 1);
+    });
+    expect(preload).not.toHaveBeenCalled();
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(preload).toHaveBeenCalledTimes(1);
+    expect(preload).toHaveBeenCalledWith(1);
+
+    // 切集：3 秒内切换不会触发上一集的定时器
+    preload.mockClear();
+    rerender({ ...baseProps, scope: 'ep-1', getNextEpisodeIndex: () => 2 });
+    act(() => {
+      jest.advanceTimersByTime(1500);
+    });
+    rerender({ ...baseProps, scope: 'ep-2', getNextEpisodeIndex: () => 3 });
+    act(() => {
+      jest.advanceTimersByTime(2000);
+    });
+    expect(preload).not.toHaveBeenCalled();
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(preload).toHaveBeenCalledTimes(1);
+    expect(preload).toHaveBeenCalledWith(3);
+
+    // 显式关闭开关、禁用自动加载或月之暗面时不触发
+    preload.mockClear();
+    localStorage.setItem('nextEpisodeDanmakuPreload', 'false');
+    rerender({ ...baseProps, scope: 'ep-3' });
+    act(() => {
+      jest.advanceTimersByTime(NEXT_EPISODE_DANMAKU_PRELOAD_DELAY_MS);
+    });
+    expect(preload).not.toHaveBeenCalled();
+
+    localStorage.removeItem('nextEpisodeDanmakuPreload');
+    localStorage.setItem('disableAutoLoadDanmaku', 'true');
+    rerender({ ...baseProps, scope: 'ep-4' });
+    act(() => {
+      jest.advanceTimersByTime(NEXT_EPISODE_DANMAKU_PRELOAD_DELAY_MS);
+    });
+    expect(preload).not.toHaveBeenCalled();
+
+    localStorage.removeItem('disableAutoLoadDanmaku');
+    rerender({ ...baseProps, scope: 'ep-5', disabled: true });
+    act(() => {
+      jest.advanceTimersByTime(NEXT_EPISODE_DANMAKU_PRELOAD_DELAY_MS);
+    });
+    expect(preload).not.toHaveBeenCalled();
+
+    // 卸载时清理定时器
+    rerender({ ...baseProps, scope: 'ep-6', disabled: false });
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    unmount();
+    act(() => {
+      jest.advanceTimersByTime(NEXT_EPISODE_DANMAKU_PRELOAD_DELAY_MS);
+    });
+    expect(preload).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
   }
 });

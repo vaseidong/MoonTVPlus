@@ -26,7 +26,10 @@ import {
 import { cleanEpisodeDisplayName } from '@/lib/danmaku/format';
 import { seriesEpisodeNames } from '@/lib/danmaku/match';
 import type { DanmakuSettings } from '@/lib/danmaku/types';
-import { useEpisodeDanmaku } from '@/hooks/useEpisodeDanmaku';
+import {
+  useDeferredDanmakuPreload,
+  useEpisodeDanmaku,
+} from '@/hooks/useEpisodeDanmaku';
 import { useModalBackHandler } from '@/hooks/useModalBackHandler';
 import {
   getPreservedModalHistoryState,
@@ -6708,6 +6711,18 @@ function PlayPageClient() {
     return -1;
   };
 
+  // 当前集弹幕加载完成且成功匹配后，延迟 3 秒在后台预加载下一集弹幕
+  useDeferredDanmakuPreload({
+    video: danmakuVideo,
+    disabled: isSpecialSourcePlay,
+    settled: danmakuAutoLoadSettled,
+    loading: danmakuLoading,
+    selection: currentDanmakuSelection,
+    scope: danmakuScope,
+    getNextEpisodeIndex: () => adjacentEpisode(1),
+    preload: preloadNextEpisodeDanmaku,
+  });
+
   const stepPlayback = (direction: 1 | -1) => {
     if (playSyncRef.current?.shouldDisableControls || varietySwitchPending.current) return;
     const target = adjacentEpisode(direction);
@@ -9810,11 +9825,11 @@ function PlayPageClient() {
             }
           }
 
-          // 下集弹幕预加载逻辑（月之暗面无弹幕，跳过）
+          // 下集弹幕预加载逻辑（月之暗面无弹幕，跳过；默认开启，仅在显式关闭时跳过）
           const nextEpisodeDanmakuPreloadEnabled =
             !isSpecialSourcePlayRef.current &&
             typeof window !== 'undefined' &&
-            localStorage.getItem('nextEpisodeDanmakuPreload') === 'true';
+            localStorage.getItem('nextEpisodeDanmakuPreload') !== 'false';
 
           if (nextEpisodeDanmakuPreloadEnabled) {
             const currentTime = artPlayerRef.current?.currentTime || 0;

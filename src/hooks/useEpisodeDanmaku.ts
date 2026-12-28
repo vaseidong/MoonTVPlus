@@ -14,8 +14,10 @@ import {
 } from '@/lib/danmaku/api';
 import {
   type Catalog,
+  type DanmakuSessionCache,
   type PlaybackRequest,
   cachedCatalog,
+  createDanmakuSessionCache,
   episodeScope,
   resolveDanmaku,
   showScope,
@@ -68,8 +70,18 @@ function isDanmakuDisabled(video: SearchResult | null, disabled?: boolean) {
   return !!(video?.source && isSpecialSourceKey(video.source));
 }
 
-function autoDisabled(video: SearchResult) {
-  if (video.source === 'directplay') return true;
+export const NEXT_EPISODE_DANMAKU_PRELOAD_DELAY_MS = 3000;
+
+export function isNextEpisodeDanmakuPreloadEnabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  return localStorage.getItem('nextEpisodeDanmakuPreload') !== 'false';
+}
+
+export function isAutoLoadDanmakuDisabled(
+  video?: Pick<SearchResult, 'source'> | null
+): boolean {
+  if (video?.source === 'directplay') return true;
+  if (typeof window === 'undefined') return false;
   const config = (
     window as Window & {
       RUNTIME_CONFIG?: { DANMAKU_AUTO_LOAD_DEFAULT?: boolean };
@@ -79,6 +91,10 @@ function autoDisabled(video: SearchResult) {
   return saved === null
     ? config?.DANMAKU_AUTO_LOAD_DEFAULT === false
     : saved === 'true';
+}
+
+function autoDisabled(video: SearchResult) {
+  return isAutoLoadDanmakuDisabled(video);
 }
 
 function prepare(
@@ -160,7 +176,37 @@ export function useEpisodeDanmaku({
   const current = useRef<AbortController | null>(null);
   const next = useRef<AbortController | null>(null);
   const danmakuDisabled = isDanmakuDisabled(video, disabled);
+  const currentShow = video && !danmakuDisabled ? showScope(video) : '';
   const scope = video && !danmakuDisabled ? episodeScope(video, index) : '';
+  // 按剧集会话（showScope）复用 search/episodes 目录缓存，切剧/换源/换线路、禁用弹幕或显式重试时重置。
+  const sessionCacheRef = useRef<{ show: string; cache: DanmakuSessionCache }>({
+    show: '',
+    cache: createDanmakuSessionCache(),
+  });
+  const resetSessionCache = useCallback((show = '') => {
+    sessionCacheRef.current.cache.clear();
+    sessionCacheRef.current = { show, cache: createDanmakuSessionCache() };
+  }, []);
+  const getSessionCache = useCallback(
+    (show: string) => {
+      if (!show) {
+        resetSessionCache('');
+        return sessionCacheRef.current.cache;
+      }
+      if (sessionCacheRef.current.show !== show) {
+        resetSessionCache(show);
+      }
+      return sessionCacheRef.current.cache;
+    },
+    [resetSessionCache]
+  );
+  useCommitEffect(() => {
+    if (danmakuDisabled || !currentShow) {
+      resetSessionCache('');
+    } else if (sessionCacheRef.current.show !== currentShow) {
+      resetSessionCache(currentShow);
+    }
+  }, [currentShow, danmakuDisabled, resetSessionCache]);
   // 等值目录刷新不应反复中断同一请求，但任一标题变化都可能影响双向唯一性。
   const titles = useMemo(
     () => JSON.stringify(video?.episodes_titles),
@@ -223,6 +269,7 @@ export function useEpisodeDanmaku({
       const art = attached.current;
       if (isDanmakuDisabled(item, disabled)) {
         cancel();
+        resetSessionCache('');
         if (art && instance && player.current === art) clear(art, instance);
         setState({ ...empty, settled: true });
         return;
@@ -249,14 +296,20 @@ export function useEpisodeDanmaku({
         plugin.current === instance;
       try {
         clear(art, instance);
-        const catalog = cachedCatalog(showScope(item));
+        const show = showScope(item);
+        const catalog = cachedCatalog(show);
         if (!request && autoDisabled(item)) {
           setState({ ...empty, settled: true, catalog });
           return;
         }
         setState({ ...empty, loading: true, catalog });
+        const sessionCache = request?.sessionCache ?? getSessionCache(show);
         const result = await withDanmakuDeadline(controller, 30000, () =>
-          resolveDanmaku(item, index, signal, { ...request, hints: latestHints.current })
+          resolveDanmaku(item, index, signal, {
+            ...request,
+            hints: latestHints.current,
+            sessionCache,
+          })
         );
         if (!live()) return;
         const { selection, comments, choices } = result;
@@ -321,7 +374,18 @@ export function useEpisodeDanmaku({
           setState({ ...empty, settled: true });
       }
     },
-    [visit, index, disabled, cancel, filter, player, plugin, settings]
+    [
+      visit,
+      index,
+      disabled,
+      cancel,
+      resetSessionCache,
+      getSessionCache,
+      filter,
+      player,
+      plugin,
+      settings,
+    ]
   );
 
   // 换源搜索可能晚于播放器就绪。同一集内只重验自动匹配或所选源，不打断手选分集和 XML。
@@ -380,9 +444,12 @@ export function useEpisodeDanmaku({
     [danmakuDisabled, visit, run]
   );
   const retry = useCallback(() => {
-    if (!danmakuDisabled && active.current === visit)
+    if (!danmakuDisabled && active.current === visit) {
+      const item = latestVideo.current;
+      resetSessionCache(item ? showScope(item) : '');
       void run(intent.current?.request);
-  }, [danmakuDisabled, visit, run]);
+    }
+  }, [danmakuDisabled, visit, resetSessionCache, run]);
   const dismiss = useCallback(() => {
     if (active.current === visit)
       setState((s) => ({
@@ -424,14 +491,88 @@ export function useEpisodeDanmaku({
       const i = target ?? active.current.index + 1;
       if (i < 0 || i >= item.episodes.length || i === active.current.index)
         return;
+      const sessionCache = getSessionCache(showScope(item));
       const controller = new AbortController();
       next.current = controller;
       void resolveDanmaku(item, i, controller.signal, {
         background: true,
         hints: latestHints.current,
-      }).catch(() => undefined);
+        sessionCache,
+      }).catch(() => {
+        if (next.current === controller) {
+          next.current = null;
+        }
+      });
     },
-    [disabled, player]
+    [disabled, player, getSessionCache]
   );
   return { ...state, scope, select, retry, dismiss, choose, reveal, clearHidden, attach, detach, preload };
+}
+
+type DeferredPreloadProps = {
+  video: SearchResult | null;
+  disabled?: boolean;
+  settled: boolean;
+  loading: boolean;
+  selection: DanmakuSelection | null;
+  scope: string;
+  getNextEpisodeIndex: () => number;
+  preload: (target?: number) => void;
+  delayMs?: number;
+};
+
+// 当前集弹幕加载完成并成功匹配后，延迟数秒在后台预加载下一集弹幕；切集/卸载或条件变化时立即取消。
+export function useDeferredDanmakuPreload({
+  video,
+  disabled = false,
+  settled,
+  loading,
+  selection,
+  scope,
+  getNextEpisodeIndex,
+  preload,
+  delayMs = NEXT_EPISODE_DANMAKU_PRELOAD_DELAY_MS,
+}: DeferredPreloadProps) {
+  const latestGetNext = useRef(getNextEpisodeIndex);
+  const latestVideo = useRef(video);
+  const show = video ? showScope(video) : '';
+  useCommitEffect(() => {
+    latestGetNext.current = getNextEpisodeIndex;
+    latestVideo.current = video;
+  }, [getNextEpisodeIndex, video]);
+
+  useEffect(() => {
+    const item = latestVideo.current;
+    if (
+      !settled ||
+      loading ||
+      !selection ||
+      !scope ||
+      !show ||
+      isDanmakuDisabled(item, disabled) ||
+      isAutoLoadDanmakuDisabled(item) ||
+      !isNextEpisodeDanmakuPreloadEnabled()
+    ) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      const currentItem = latestVideo.current;
+      if (
+        isDanmakuDisabled(currentItem, disabled) ||
+        isAutoLoadDanmakuDisabled(currentItem) ||
+        !isNextEpisodeDanmakuPreloadEnabled()
+      ) {
+        return;
+      }
+      const target = latestGetNext.current();
+      if (target >= 0) {
+        preload(target);
+      }
+    }, delayMs);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [settled, loading, selection, scope, show, disabled, preload, delayMs]);
 }

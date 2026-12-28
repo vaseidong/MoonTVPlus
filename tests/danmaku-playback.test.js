@@ -2,6 +2,8 @@
 import { getDanmakuById } from '@/lib/danmaku/api';
 import { getDanmakuFromCache, saveDanmakuToCache } from '@/lib/danmaku/cache';
 import {
+  createDanmakuSessionCache,
+  DANMAKU_SESSION_CACHE_TTL_MS,
   episodeScope,
   resolveDanmaku,
   showScope,
@@ -655,4 +657,176 @@ test('请求在评论返回前已过期，即使网络仍然回包也不落缓�
     []
   );
   expect(saveDanmakuToCache).not.toHaveBeenCalled();
+});
+
+test('sessionCache 同剧切集与预加载免重搜、免重查目录，且命中本地评论缓存时 0 次网络请求', async () => {
+  const sessionCache = createDanmakuSessionCache();
+  const calls = directory(
+    () => [source],
+    () => ({ ...source, episodes })
+  );
+
+  // 第 1 期上：首次拉取 search + episodes + comment
+  const first = await run(0, { sessionCache });
+  expect(first.selection?.episodeId).toBe(22);
+  expect(calls.splice(0)).toEqual([
+    'keyword=出游第四季',
+    'animeId=9',
+    'episodeId=22',
+  ]);
+
+  // 后台预加载第 1 期下：复用 search/episodes 缓存，仅请求第 1 期下评论
+  const pre = await run(1, { background: true, sessionCache });
+  expect(pre.selection?.episodeId).toBe(23);
+  expect(calls.splice(0)).toEqual(['episodeId=23']);
+
+  // 模拟预加载已写入 IndexedDB 评论缓存，随后切到第 1 期下：0 次网络请求
+  const written = saveDanmakuToCache.mock.calls.at(-1);
+  getDanmakuFromCache.mockImplementation(async (key, i) =>
+    key === written[0] && i === written[1]
+      ? { comments, metadata: written[3] }
+      : null
+  );
+  const second = await run(1, { sessionCache });
+  expect(second.selection?.episodeId).toBe(23);
+  expect(second.comments).toEqual(comments);
+  expect(calls).toEqual([]);
+
+  // 清空会话缓存后再次切集，恢复重新请求目录
+  sessionCache.clear();
+  const third = await run(0, { sessionCache });
+  expect(third.selection?.episodeId).toBe(22);
+  expect(calls).toEqual(['keyword=出游第四季', 'animeId=9', 'episodeId=22']);
+});
+
+test('sessionCache 并发 in-flight 去重，且单个调用方 abort 不误中断另一方', async () => {
+  const sessionCache = createDanmakuSessionCache();
+  const calls = [];
+  let finishSearch;
+  let finishEpisodes;
+  const searchDeferred = new Promise((resolve) => {
+    finishSearch = resolve;
+  });
+  const episodesDeferred = new Promise((resolve) => {
+    finishEpisodes = resolve;
+  });
+
+  global.fetch = jest.fn(async (url) => {
+    const [path, q] = decodeURIComponent(url).split('?');
+    calls.push(q);
+    if (path.endsWith('/search')) {
+      return { ok: true, json: () => searchDeferred };
+    }
+    if (path.endsWith('/episodes')) {
+      return { ok: true, json: () => episodesDeferred };
+    }
+    return { ok: true, json: async () => ({ comments }) };
+  });
+
+  const controllerA = new AbortController();
+  const controllerB = new AbortController();
+  const reqA = resolveDanmaku(video, 0, controllerA.signal, { sessionCache });
+  const reqB = resolveDanmaku(video, 1, controllerB.signal, {
+    background: true,
+    sessionCache,
+  });
+
+  // 两者并发请求同一关键词，只发出一次 /search
+  await Promise.resolve();
+  expect(calls).toEqual(['keyword=出游第四季']);
+
+  // 取消 A，不影响 B 等待同一底层 /search 与后续 /episodes
+  controllerA.abort();
+  await expect(reqA).rejects.toThrow('已取消');
+
+  finishSearch({ success: true, animes: [source] });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(calls).toEqual(['keyword=出游第四季', 'animeId=9']);
+
+  finishEpisodes({ success: true, bangumi: { ...source, episodes } });
+  const resB = await reqB;
+  expect(resB.selection?.episodeId).toBe(23);
+  expect(calls).toEqual(['keyword=出游第四季', 'animeId=9', 'episodeId=23']);
+
+  // B 完成后缓存已落盘，后续调用 C 0 次 search/episodes
+  const resC = await run(0, { sessionCache });
+  expect(resC.selection?.episodeId).toBe(22);
+  expect(calls.filter((q) => q.startsWith('keyword='))).toHaveLength(1);
+  expect(calls.filter((q) => q.startsWith('animeId='))).toHaveLength(1);
+});
+
+test('sessionCache 绝不缓存失败或无效响应，且超过 10 分钟 TTL 自动重查', async () => {
+  const sessionCache = createDanmakuSessionCache();
+  let searchAttempts = 0;
+  let episodesAttempts = 0;
+
+  global.fetch = jest.fn(async (url) => {
+    if (url.includes('/search?')) {
+      searchAttempts += 1;
+      if (searchAttempts === 1) return { ok: false, status: 502 };
+      if (searchAttempts === 2) {
+        return {
+          ok: true,
+          json: async () => ({ success: true, animes: null }),
+        };
+      }
+      return { ok: true, json: async () => ({ success: true, animes: [source] }) };
+    }
+    if (url.includes('/episodes?')) {
+      episodesAttempts += 1;
+      if (episodesAttempts === 1) return { ok: false, status: 500 };
+      if (episodesAttempts === 2) {
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            bangumi: { ...source, episodes: [] },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({ success: true, bangumi: { ...source, episodes } }),
+      };
+    }
+    return { ok: true, json: async () => ({ comments }) };
+  });
+
+  // 搜索失败与无效数组均不缓存
+  await expect(run(0, { sessionCache })).rejects.toThrow();
+  expect(sessionCache.search.size).toBe(0);
+  await expect(run(0, { sessionCache })).rejects.toThrow();
+  expect(sessionCache.search.size).toBe(0);
+
+  // 搜索成功后，目录 HTTP 失败不缓存，但搜索已缓存
+  await expect(run(0, { sessionCache })).rejects.toThrow();
+  expect(searchAttempts).toBe(3);
+  expect(sessionCache.search.size).toBe(1);
+  expect(sessionCache.episodes.size).toBe(0);
+
+  // 目录返回空 episodes 不缓存
+  const emptyCatalog = await run(0, { sessionCache });
+  expect(emptyCatalog.selection).toBeUndefined();
+  expect(episodesAttempts).toBe(2);
+  expect(sessionCache.episodes.size).toBe(0);
+
+  // 下次目录成功并缓存
+  const ok = await run(0, { sessionCache });
+  expect(ok.selection?.episodeId).toBe(22);
+  expect(searchAttempts).toBe(3);
+  expect(episodesAttempts).toBe(3);
+  expect(sessionCache.episodes.size).toBe(1);
+
+  // 推进时间超过 10 分钟 TTL，再次调用会重查 search 和 episodes
+  const nowSpy = jest
+    .spyOn(Date, 'now')
+    .mockReturnValue(Date.now() + DANMAKU_SESSION_CACHE_TTL_MS + 1000);
+  try {
+    const refreshed = await run(1, { sessionCache });
+    expect(refreshed.selection?.episodeId).toBe(23);
+    expect(searchAttempts).toBe(4);
+    expect(episodesAttempts).toBe(4);
+  } finally {
+    nowSpy.mockRestore();
+  }
 });

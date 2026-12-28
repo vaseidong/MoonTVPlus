@@ -22,6 +22,8 @@ import type {
   DanmakuAnime,
   DanmakuComment,
   DanmakuEpisode,
+  DanmakuEpisodesResponse,
+  DanmakuSearchResponse,
   DanmakuSelection,
 } from './types';
 import type { SearchResult } from '../types';
@@ -49,6 +51,156 @@ export function episodeScope(video: SearchResult, index: number) {
   ]);
 }
 
+export const DANMAKU_SESSION_CACHE_TTL_MS = 10 * 60 * 1000;
+
+type SessionCacheEntry<T> = {
+  value?: T;
+  expiresAt?: number;
+  pending?: Promise<T>;
+};
+
+export type DanmakuSessionCache = {
+  search: Map<string, SessionCacheEntry<DanmakuSearchResponse>>;
+  episodes: Map<number, SessionCacheEntry<DanmakuEpisodesResponse>>;
+  clear: () => void;
+};
+
+export function createDanmakuSessionCache(): DanmakuSessionCache {
+  const search = new Map<string, SessionCacheEntry<DanmakuSearchResponse>>();
+  const episodes = new Map<
+    number,
+    SessionCacheEntry<DanmakuEpisodesResponse>
+  >();
+  return {
+    search,
+    episodes,
+    clear() {
+      search.clear();
+      episodes.clear();
+    },
+  };
+}
+
+function raceWithAbort<T>(
+  promise: Promise<T>,
+  signal: AbortSignal
+): Promise<T> {
+  if (signal.aborted) return Promise.reject(new Error('已取消'));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new Error('已取消'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
+// 共享底层请求不绑定单个调用方的 signal，防止切集/预加载取消误伤另一方；仅缓存有效成功响应。
+function fetchWithSessionCache<K, V>(
+  cache: Map<K, SessionCacheEntry<V>>,
+  key: K,
+  signal: AbortSignal,
+  fetcher: () => Promise<V>,
+  isValid: (value: V) => boolean
+): Promise<V> {
+  if (signal.aborted) return Promise.reject(new Error('已取消'));
+  const now = Date.now();
+  const existing = cache.get(key);
+  if (existing) {
+    if (existing.value !== undefined) {
+      if (existing.expiresAt !== undefined && existing.expiresAt > now) {
+        return Promise.resolve(existing.value);
+      }
+      cache.delete(key);
+    } else if (existing.pending) {
+      return raceWithAbort(existing.pending, signal);
+    }
+  }
+  const entry: SessionCacheEntry<V> = {};
+  const pending = Promise.resolve()
+    .then(fetcher)
+    .then(
+      (data) => {
+        if (cache.get(key) === entry) {
+          if (isValid(data)) {
+            cache.set(key, {
+              value: data,
+              expiresAt: Date.now() + DANMAKU_SESSION_CACHE_TTL_MS,
+            });
+          } else {
+            cache.delete(key);
+          }
+        }
+        return data;
+      },
+      (error) => {
+        if (cache.get(key) === entry) {
+          cache.delete(key);
+        }
+        throw error;
+      }
+    );
+  entry.pending = pending;
+  cache.set(key, entry);
+  pending.catch(() => undefined);
+  return raceWithAbort(pending, signal);
+}
+
+function isValidSearchResponse(data: DanmakuSearchResponse): boolean {
+  return Boolean(
+    data && data.success !== false && data.success && Array.isArray(data.animes)
+  );
+}
+
+function isValidEpisodesResponse(data: DanmakuEpisodesResponse): boolean {
+  return Boolean(
+    data &&
+      data.success !== false &&
+      data.success &&
+      data.bangumi &&
+      data.bangumi.animeTitle &&
+      Array.isArray(data.bangumi.episodes) &&
+      data.bangumi.episodes.length > 0
+  );
+}
+
+function searchAnimeWithCache(
+  keyword: string,
+  signal: AbortSignal,
+  sessionCache?: DanmakuSessionCache
+): Promise<DanmakuSearchResponse> {
+  if (!sessionCache) return searchAnime(keyword, signal);
+  return fetchWithSessionCache(
+    sessionCache.search,
+    keyword,
+    signal,
+    () => searchAnime(keyword),
+    isValidSearchResponse
+  );
+}
+
+function getEpisodesWithCache(
+  animeId: number,
+  signal: AbortSignal,
+  sessionCache?: DanmakuSessionCache
+): Promise<DanmakuEpisodesResponse> {
+  if (!sessionCache) return getEpisodes(animeId, signal);
+  return fetchWithSessionCache(
+    sessionCache.episodes,
+    animeId,
+    signal,
+    () => getEpisodes(animeId),
+    isValidEpisodesResponse
+  );
+}
+
 type Source = Pick<DanmakuAnime, 'animeId' | 'animeTitle' | 'startDate'>;
 export type Catalog = { animeTitle: string; episodes: DanmakuEpisode[] };
 export type PlaybackRequest = {
@@ -60,6 +212,7 @@ export type PlaybackRequest = {
   upload?: DanmakuComment[];
   background?: boolean;
   tv?: boolean;
+  sessionCache?: DanmakuSessionCache;
 };
 export type PlaybackResult = {
   notFound?: boolean;
@@ -144,7 +297,7 @@ async function resolveSource(
 ): Promise<Plan | PlaybackResult> {
   // undefined 表示未能查到目录，null 才表示查过但没有唯一匹配。
   const inspect = async (source: Source, keyword: string, primary?: Verified): Promise<Verified | null | undefined> => {
-    const result = await getEpisodes(source.animeId, signal);
+    const result = await getEpisodesWithCache(source.animeId, signal, request.sessionCache);
     const catalog = result.bangumi;
     if (signal.aborted || !result.success || !catalog?.animeTitle || !catalog.episodes?.length) return undefined;
     const episode = matchDanmakuEpisode(video, index, catalog, source, request.hints) ||
@@ -162,7 +315,7 @@ async function resolveSource(
 
   for (const keyword of [video.title, danmakuMainTitle(video)]) {
     if (!keyword || signal.aborted) continue;
-    const search = await searchAnime(keyword, signal);
+    const search = await searchAnimeWithCache(keyword, signal, request.sessionCache);
     if (signal.aborted) return {};
     if (!search.success || !Array.isArray(search.animes)) throw new Error('弹幕搜索失败');
     const exact: DanmakuAnime[] = [];
@@ -305,7 +458,11 @@ export async function resolveDanmaku(
         catalog: cachedCatalog(show, manual),
       };
     }
-    const data = await getEpisodes(manual.animeId, signal);
+    const data = await getEpisodesWithCache(
+      manual.animeId,
+      signal,
+      request.sessionCache
+    );
     const catalog = data.bangumi;
     if (
       signal.aborted ||

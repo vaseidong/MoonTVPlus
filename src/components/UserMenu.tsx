@@ -5018,7 +5018,7 @@ export const UserMenu: React.FC = () => {
                         下集弹幕预加载
                       </h4>
                       <p className='text-xs text-gray-500 dark:text-gray-400 mt-1'>
-                        播放进度达到90%时，自动预加载下一集弹幕
+                        当前集弹幕加载完成后，自动在后台预加载下一集弹幕
                       </p>
                     </div>
                     <label className='flex items-center cursor-pointer'>
